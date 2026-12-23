@@ -3,6 +3,7 @@ import { API_BASE_URL, publicFetch, authenticatedFetch, setRequestIdentity, clea
   subscribeSessionInvalid } from './apiTransport.js';
 import { selectedProfileKey } from './ownedProfiles.js';
 import { clearLoginEmail } from './loginEmailDraft.js';
+import { isCollegeDemo } from './studentJourney.js';
 
 const listeners = new Set();
 let state = { status: 'restoring', account: null, error: null, epoch: 0 };
@@ -158,6 +159,7 @@ export function consumeAuthReturn() {
 
 /** Clears the frontend authentication state. */
 export async function logout() {
+  if (isCollegeDemo()) return;
   try { await jsonRequest('/api/auth/logout', { method: 'POST' }, true); }
   catch (error) { if (error.status !== 401) throw error; }
   clearSession();

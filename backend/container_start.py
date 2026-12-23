@@ -19,6 +19,12 @@ def production_command():
     if not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
         raise ValueError('PORT must be an integer between 1 and 65535.')
 
+    if config.demo_mode:
+        return [sys.executable, '-B', '-m', 'uvicorn', 'backend.app.main:app',
+                '--host', '0.0.0.0', '--port', port, '--workers', '1',
+                '--loop', 'asyncio', '--http', 'h11',
+                '--no-access-log', '--no-server-header']
+
     proxies = os.environ.get('FORWARDED_ALLOW_IPS', '').strip()
     try:
         networks = [ipaddress.ip_network(value.strip(), strict=False) for value in proxies.split(',')]

@@ -24,3 +24,7 @@ export function studentJourney(profile, completion) {
 export function isSyntheticDemo(mode = import.meta.env?.VITE_DEMO_MODE) {
   return mode === 'synthetic';
 }
+
+export function isCollegeDemo(mode = import.meta.env?.VITE_DEMO_MODE) {
+  return mode === 'college-demo';
+}

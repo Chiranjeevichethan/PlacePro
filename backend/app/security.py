@@ -57,8 +57,9 @@ def single_cookie(request, name):
 
 
 class PrivateGate:
-    def __init__(self, app, *, routes, sessions, config):
+    def __init__(self, app, *, routes, sessions, config, demo_secret=None):
         self.app, self.routes, self.sessions, self.config = app, routes, sessions, config
+        self.demo_secret = demo_secret
 
     async def __call__(self, scope, receive, send):
         if scope['type'] == 'websocket':
@@ -96,6 +97,31 @@ class PrivateGate:
             return
         if match == Match.NONE and not path.startswith('/api'):
             await reject(404,'Not found.')
+            return
+        if self.config.demo_mode:
+            if operation in ENTRY | OAUTH | {('POST','/api/auth/logout'),('POST','/api/auth/session/renew')}:
+                await reject(503,'This operation is disabled in demo mode.')
+                return
+            if not self.config.origin_allowed(request,required=csrf_required(method,template)):
+                await reject(403,'Request origin is not allowed.')
+                return
+            if match == Match.NONE:
+                await reject(404,'Not found.')
+                return
+            if match == Match.PARTIAL:
+                await reject(405,'Method not allowed.')
+                return
+            if operation not in SESSION | PROFILES | ASSESSMENTS | ANALYTICS | GOALS:
+                await reject(503,OWNERSHIP_PENDING)
+                return
+            try:
+                identity = await run_in_threadpool(self.sessions.touch, self.demo_secret)
+                scope.setdefault('state',{})['authenticated_account'] = identity
+                await self.app(scope,receive,send)
+            except InvalidSession:
+                await reject(401,'Authentication is required.')
+            except AccountStorageError:
+                await reject(503,'Authentication storage is temporarily unavailable.')
             return
         if operation in OAUTH and match == Match.FULL:
             if not self.config.transport_allowed(request):

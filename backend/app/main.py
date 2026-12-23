@@ -38,12 +38,15 @@ from .services.google_auth import GoogleAuthService, GoogleOAuthConfig
 from .services.session_store import SessionStore
 from .services.session_service import SessionService
 from .services.security_config import SecurityConfig
+from .services.demo_mode import prepare_ephemeral_demo_environment, seed_ephemeral_demo_session
 from .security import PrivateGate
 from src.pipeline import MODEL_VERSION
 
 def create_app(config=None):
     """Same domain routers, unconditional security gate. Construction writes no DB."""
     config = config or SecurityConfig.from_environment()
+    if config.demo_mode:
+        prepare_ephemeral_demo_environment()
     application = FastAPI(
         title="PlacePro Prediction API",
         description="Authenticated form inference and owned profiles, assessments, prediction history and analytics.",
@@ -73,6 +76,9 @@ def create_app(config=None):
     application.state.owned_goals=owned_goals
     resume_builder=ResumeBuilderService(owned_profiles,ResumeBuilderStore())
     application.state.resume_builder=resume_builder
+    demo_secret = None
+    if config.demo_mode:
+        demo_secret, _ = seed_ephemeral_demo_session(accounts, sessions, owned_profiles, owned_analytics)
     application.include_router(experimental_v1_router)
     application.include_router(resume_router)
     application.include_router(create_owned_analytics_router(owned_analytics))
@@ -81,14 +87,14 @@ def create_app(config=None):
     application.include_router(create_owned_goals_router(owned_goals))
     application.include_router(create_owned_resume_builder_router(resume_builder))
     application.include_router(create_google_router(google))
-    application.include_router(create_session_router(accounts,sessions,config))
+    application.include_router(create_session_router(accounts,sessions,config,demo_secret=demo_secret))
 
     @application.get('/health',tags=['health'])
     def health():
         """Static liveness, not proof of models/storage/deployment readiness."""
         return {'status':'ok','service':'placepro-prediction-api','model_version':MODEL_VERSION}
 
-    application.add_middleware(PrivateGate,routes=application.routes,sessions=sessions,config=config)
+    application.add_middleware(PrivateGate,routes=application.routes,sessions=sessions,config=config,demo_secret=demo_secret)
     # Added last: CORS handles preflight and includes headers on gate responses.
     application.add_middleware(CORSMiddleware,allow_origins=list(config.origins),allow_credentials=True,
                                allow_methods=['GET','POST','PUT','DELETE'],

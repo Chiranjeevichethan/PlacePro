@@ -15,6 +15,7 @@ class SecurityConfig:
     activity_seconds: int = 30
     challenge_seconds: int = 300
     max_sessions: int = 10
+    demo_mode: bool = False
 
     def __post_init__(self):
         if self.mode not in {'production', 'development'}:
@@ -34,15 +35,23 @@ class SecurityConfig:
                 or not 0 <= self.activity_seconds < self.idle_seconds
                 or not 30 <= self.challenge_seconds <= 600 or not 1 <= self.max_sessions <= 50):
             raise ValueError('Invalid session lifetime or capacity.')
+        if self.demo_mode and self.mode != 'production':
+            raise ValueError('Demo mode requires production security mode.')
+        if self.demo_mode and not self.origins:
+            raise ValueError('Demo mode requires explicit HTTPS PLACEPRO_ALLOWED_ORIGINS.')
 
     @classmethod
     def from_environment(cls):
         mode = os.environ.get('PLACEPRO_SECURITY_MODE', 'production')
         default = 'http://127.0.0.1:5173' if mode == 'development' else ''
         origins = tuple(p.strip() for p in os.environ.get('PLACEPRO_ALLOWED_ORIGINS', default).split(',') if p.strip())
+        demo_raw = os.environ.get('PLACEPRO_DEMO_MODE', '').strip().lower()
+        if demo_raw not in {'', 'false', '0', 'no', 'true', '1', 'yes'}:
+            raise ValueError('Invalid PLACEPRO_DEMO_MODE.')
         return cls(mode=mode, origins=origins,
                    idle_seconds=int(os.environ.get('PLACEPRO_SESSION_IDLE_SECONDS', '1800')),
-                   absolute_seconds=int(os.environ.get('PLACEPRO_SESSION_ABSOLUTE_SECONDS', '43200')))
+                   absolute_seconds=int(os.environ.get('PLACEPRO_SESSION_ABSOLUTE_SECONDS', '43200')),
+                   demo_mode=demo_raw in {'true', '1', 'yes'})
 
     @property
     def secure(self):
