@@ -121,7 +121,7 @@ def create_google_router(google):
     return result
 
 
-def create_session_router(accounts, sessions, config):
+def create_session_router(accounts, sessions, config, demo_secret=None):
     """Real session contract; the application always installs the private gate."""
     from fastapi import Request, Response
     from starlette.concurrency import run_in_threadpool
@@ -187,11 +187,12 @@ def create_session_router(accounts, sessions, config):
 
     @result.get('/session')
     def current_session(request: Request):
-        return sessions.touch(single_cookie(request,config.cookie_name)).public()
+        secret = demo_secret if config.demo_mode else single_cookie(request,config.cookie_name)
+        return sessions.touch(secret).public()
 
     @result.get('/csrf')
     def csrf(request: Request):
-        secret = single_cookie(request,config.cookie_name)
+        secret = demo_secret if config.demo_mode else single_cookie(request,config.cookie_name)
         identity = sessions.touch(secret)
         return {'csrf_token':csrf_token(secret,identity.csrf_nonce)}
 

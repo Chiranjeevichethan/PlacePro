@@ -76,7 +76,7 @@ export async function authenticatedFetch(url, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const lifecycleGET = /^\/api\/assessment\/[^/]+$/.test(target.pathname) || /^\/api\/profile\/[^/]+\/assessments$/.test(target.pathname);
   const headers = Object.fromEntries(new Headers(options.headers || {}).entries());
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) || lifecycleGET) headers['x-csrf-token'] = await getCSRF(captured);
+  if (import.meta.env?.VITE_DEMO_MODE !== 'college-demo' && (!['GET', 'HEAD', 'OPTIONS'].includes(method) || lifecycleGET)) headers['x-csrf-token'] = await getCSRF(captured);
   if (captured !== epoch) throw errorWithStatus('Your account session changed. Please try again.', 401);
   const response = await publicFetch(url, { ...options, headers });
   if (captured !== epoch) throw errorWithStatus('Your account session changed. Please try again.', 401);

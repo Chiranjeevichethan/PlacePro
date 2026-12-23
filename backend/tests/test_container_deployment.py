@@ -105,3 +105,33 @@ def test_https_requires_a_trusted_proxy_without_bypassing_security(
             'Origin': origin, 'X-Forwarded-Proto': forwarded_scheme,
         })
     assert response.status_code == status
+
+
+def test_demo_mode_launcher_omits_proxy_headers_and_preserves_production_guards(monkeypatch):
+    monkeypatch.setenv('PLACEPRO_SECURITY_MODE', 'production')
+    monkeypatch.setenv('PLACEPRO_DEMO_MODE', 'true')
+    monkeypatch.setenv('PLACEPRO_ALLOWED_ORIGINS', 'https://app.example.test')
+    monkeypatch.delenv('FORWARDED_ALLOW_IPS', raising=False)
+    monkeypatch.delenv('PLACEPRO_DEV_STUDENT_EMAIL', raising=False)
+    monkeypatch.delenv('PLACEPRO_DEV_STUDENT_PASSWORD', raising=False)
+    monkeypatch.setenv('PORT', '8123')
+    command = container_start.production_command()
+    assert command[:5] == [sys.executable, '-B', '-m', 'uvicorn', 'backend.app.main:app']
+    assert command[command.index('--port') + 1] == '8123'
+    assert command[command.index('--workers') + 1] == '1'
+    assert '--proxy-headers' not in command
+    assert '--forwarded-allow-ips' not in command
+
+
+def test_demo_mode_launcher_rejects_development_mode_and_dev_credentials(monkeypatch):
+    monkeypatch.setenv('PLACEPRO_SECURITY_MODE', 'development')
+    monkeypatch.setenv('PLACEPRO_DEMO_MODE', 'true')
+    monkeypatch.setenv('PLACEPRO_ALLOWED_ORIGINS', 'http://127.0.0.1:5173')
+    with pytest.raises(ValueError, match='production security mode'):
+        container_start.production_command()
+
+    monkeypatch.setenv('PLACEPRO_SECURITY_MODE', 'production')
+    monkeypatch.setenv('PLACEPRO_ALLOWED_ORIGINS', 'https://app.example.test')
+    monkeypatch.setenv('PLACEPRO_DEV_STUDENT_EMAIL', 'student@placepro.com')
+    with pytest.raises(ValueError, match='Development account environment variables'):
+        container_start.production_command()
