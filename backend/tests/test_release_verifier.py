@@ -104,3 +104,46 @@ def test_container_mount_help_does_not_resolve_a_default_root(monkeypatch, capsy
         verifier.main(["--help"])
     assert exit_status.value.code == 0
     assert "--root" in capsys.readouterr().out
+
+
+def test_container_http_retries_transient_connection_reset(monkeypatch):
+    import urllib.error
+
+    class FakeResponse:
+        def __init__(self, status):
+            self.status = status
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    health_attempts = 0
+    requested_paths = []
+
+    class FakeOpener:
+        def open(self, request, timeout=2):
+            nonlocal health_attempts
+            path = request.full_url.removeprefix("http://127.0.0.1:18000")
+            requested_paths.append(path)
+            if path == "/health":
+                health_attempts += 1
+                if health_attempts == 1:
+                    raise ConnectionResetError("connection reset by peer")
+                return FakeResponse(200)
+            if path == "/docs":
+                raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, None)
+            if path == "/api/auth/session":
+                raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, None)
+            if path == "/api/auth/login-challenge":
+                raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, None)
+            raise AssertionError(f"Unexpected path: {path}")
+
+    monkeypatch.setattr(verifier.urllib.request, "build_opener", lambda *_args: FakeOpener())
+    monkeypatch.setattr(verifier.time, "sleep", lambda _seconds: None)
+
+    verifier.verify_container_http("http://127.0.0.1:18000")
+
+    assert health_attempts == 2
+    assert requested_paths[:2] == ["/health", "/health"]

@@ -8,6 +8,7 @@ Only --backend-tests writes isolated synthetic test artifacts to runner temp.
 
 import argparse
 import hashlib
+import http.client
 import importlib
 from importlib import metadata
 import json
@@ -284,7 +285,7 @@ def verify_container_http(base):
         try:
             if status("/health") == 200:
                 break
-        except urllib.error.URLError:
+        except (urllib.error.URLError, OSError, http.client.HTTPException):
             pass
         require(time.monotonic() < deadline, "Production container did not become healthy within 45 seconds.")
         time.sleep(0.25)

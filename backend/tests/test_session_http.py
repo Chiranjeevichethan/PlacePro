@@ -175,4 +175,6 @@ def test_actual_production_server_security_and_reliable_shutdown(isolated_storag
         connection.settimeout(0.3)
         assert connection.connect_ex(('127.0.0.1',port))!=0
     with socket.socket() as released:
+        if sys.platform!='win32':
+            released.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         released.bind(('127.0.0.1',port))

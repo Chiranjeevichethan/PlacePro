@@ -3,6 +3,7 @@ import hashlib
 import json
 import socket
 import sqlite3
+import sys
 
 import pytest
 
@@ -124,6 +125,8 @@ def test_real_vite_demo_deep_links_api_configuration_and_owned_shutdown(isolated
     assert process.returncode == 0
     assert not (root / 'bundle').exists()
     with socket.socket() as probe:
+        if sys.platform != 'win32':
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind(('127.0.0.1', frontend))
 
 
@@ -153,4 +156,6 @@ def test_real_demo_server_normal_login_ownership_stateless_predictions_and_shutd
         assert request(a, base, target)[0] == 401
     assert 'Application shutdown complete' in (root / 'server.log').read_text()
     with socket.socket() as probe:
+        if sys.platform != 'win32':
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind(('127.0.0.1', api))
