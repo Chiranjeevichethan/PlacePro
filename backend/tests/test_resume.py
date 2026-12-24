@@ -197,7 +197,7 @@ def test_valid_pdf():
     check(p["name"] == "John Doe", "name", repr(p["name"]))
     check(p["email"] == "john.doe@gmail.com", "email", repr(p["email"]))
     check(p["phone"] == "+91 98765 43210", "phone", repr(p["phone"]))
-    check(p["github"] == "github.com/johndoe", "github", repr(p["github"]))
+    check(p["github"] == "https://github.com/johndoe", "github", repr(p["github"]))
     check(p["education"]["cgpa"] == 8.2, "cgpa 8.2",
           repr(p["education"]["cgpa"]))
     check(p["education"]["degree"] == "B.Tech", "degree", repr(p["education"]["degree"]))
@@ -277,8 +277,8 @@ def test_complete_information():
     check(profile["phone"] == "+91 98765 43210", "phone")
     check(profile["location"] == "Bengaluru, Karnataka", "location",
           repr(profile["location"]))
-    check(profile["linkedin"] == "linkedin.com/in/johndoe", "linkedin")
-    check(profile["github"] == "github.com/johndoe", "github")
+    check(profile["linkedin"] == "https://linkedin.com/in/johndoe", "linkedin")
+    check(profile["github"] == "https://github.com/johndoe", "github")
     check(profile["education"]["branch"] == "Computer Science", "branch")
     check(profile["education"]["college"] == "IIT Delhi", "college",
           repr(profile["education"]["college"]))
