@@ -230,7 +230,7 @@ test('career readiness layout has tablet and phone single-column breakpoints', (
 test('planner exposes priority, rationale, follow-up, and evidence-backed progress without local completion storage', () => {
   assert.match(component, /TODAY'S FOCUS[\s\S]*?Personalized action plan/);
   assert.match(component, /item\.priority/);
-  assert.match(component, /Why this is here:/);
+  assert.match(component, /Why this is here/);
   assert.match(component, /After this:/);
   assert.match(component, /Progress on record/);
   assert.match(component, /Action completion is not checked off when you open a page/);

@@ -2,11 +2,25 @@ import Logo from "./Logo";
 import SearchBar from "./SearchBar";
 import ProfileDropdown from "./ProfileDropdown";
 import OwnedProfileSelector from './OwnedProfileSelector';
-import { appHrefForPage, handleAppLinkClick } from "../services/appRoutes.js";
 
-function Navbar({ currentPage, setCurrentPage, onEditProfile, onLogout, onNewProfile, logoutBusy, unreadNotificationCount = null }) {
+function Navbar({ currentPage, setCurrentPage, onEditProfile, onLogout, onNewProfile, logoutBusy, unreadNotificationCount = null, notificationsOpen = false, onToggleNotifications, mobileNavOpen = false, onToggleMobileNav }) {
   return (
     <nav className="navbar" aria-label="Application controls">
+      <button
+        type="button"
+        className="navbar-menu-toggle"
+        aria-expanded={mobileNavOpen}
+        aria-controls="primary-sidebar"
+        aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+        onClick={onToggleMobileNav}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="3" y1="18" x2="21" y2="18" />
+        </svg>
+      </button>
+
       <div className="navbar-brand">
         <Logo variant="compact" size={36} />
       </div>
@@ -14,13 +28,14 @@ function Navbar({ currentPage, setCurrentPage, onEditProfile, onLogout, onNewPro
       <SearchBar currentPage={currentPage} onNavigate={setCurrentPage} />
       <OwnedProfileSelector onNewProfile={onNewProfile} />
 
-      <a
-        href={appHrefForPage("notifications")}
+      <button
+        type="button"
         className="navbar-bell"
-        aria-current={currentPage === 'notifications' ? 'page' : undefined}
-        aria-label={unreadNotificationCount === null ? 'Open notifications' : `Open notifications, ${unreadNotificationCount} unread`}
+        aria-expanded={notificationsOpen}
+        aria-haspopup="dialog"
+        aria-label={unreadNotificationCount === null ? 'Notifications' : `Notifications, ${unreadNotificationCount} unread`}
         title={unreadNotificationCount === null ? 'Notifications' : `${unreadNotificationCount} unread notifications`}
-        onClick={(event) => handleAppLinkClick(event, 'notifications', setCurrentPage)}
+        onClick={onToggleNotifications}
       >
         <svg
           viewBox="0 0 24 24"
@@ -37,7 +52,7 @@ function Navbar({ currentPage, setCurrentPage, onEditProfile, onLogout, onNewPro
         {unreadNotificationCount > 0 && <span className="navbar-notification-count" aria-hidden="true">
           {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
         </span>}
-      </a>
+      </button>
 
       <ProfileDropdown
         currentPage={currentPage}

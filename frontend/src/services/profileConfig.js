@@ -282,7 +282,7 @@ export function buildSalaryDraftFromProfile(profile) {
   const p = profile ?? {};
 
   return withoutEmptyValues({
-    branch: p.branch || "",
+    branch: toPredictionBranch(p.branch) || "",
     collegeTier: p.collegeTier || "",
     cgpa: p.cgpa || "",
     backlogs: p.backlogs || "",
@@ -407,4 +407,55 @@ export function buildProfilePayload(backendProfile, editState) {
        provenance, verified, prediction_history, assessment_evidence,
        original_resume_values. */
   };
+}
+
+const CANONICAL_COMPLETENESS_SECTIONS = [
+  "personal",
+  "education",
+  "skills",
+  "projects",
+  "internships",
+  "experience",
+  "certifications",
+  "achievements",
+];
+
+/**
+ * Authoritative 8-section profile completeness matching backend
+ * readiness_service._profile_completeness(). Uses the backend-supplied
+ * readiness.profile_completeness object whenever available.
+ */
+export function canonicalProfileCompleteness(rawProfile, backendCompleteness = null) {
+  if (
+    backendCompleteness &&
+    typeof backendCompleteness.percentage === "number" &&
+    Number.isFinite(backendCompleteness.percentage)
+  ) {
+    return {
+      percentage: Math.max(0, Math.min(100, Math.round(backendCompleteness.percentage))),
+      missingSections: Array.isArray(backendCompleteness.missing_fields)
+        ? backendCompleteness.missing_fields.filter((item) => typeof item === "string")
+        : [],
+    };
+  }
+  if (!rawProfile || typeof rawProfile !== "object") return null;
+  const missingSections = [];
+  for (const section of CANONICAL_COMPLETENESS_SECTIONS) {
+    const value = rawProfile[section];
+    if (!value) {
+      missingSections.push(section);
+      continue;
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 0) missingSections.push(section);
+    } else if (typeof value === "object") {
+      const hasContent = Object.values(value).some((entry) =>
+        Array.isArray(entry) ? entry.length > 0 : Boolean(entry)
+      );
+      if (!hasContent) missingSections.push(section);
+    }
+  }
+  const filled = CANONICAL_COMPLETENESS_SECTIONS.length - missingSections.length;
+  const percentage = Math.round((filled / CANONICAL_COMPLETENESS_SECTIONS.length) * 100);
+  return { percentage, missingSections };
 }

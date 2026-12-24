@@ -15,7 +15,7 @@ import { fetchStudentReadiness } from "../services/api";
 import { useProfileResource } from '../hooks/useProfileResource';
 import { resolveSkillGapDisplay } from "../services/skillGapDisplay.js";
 
-function SkillGapAnalysis() {
+function SkillGapAnalysis({ embedded = false }) {
   /* The readiness analysis belongs to the CURRENT student: use the shared
      profile id (after a resume is verified it is no longer the demo id). */
   const { data: readiness, error, loading, refetch } = useProfileResource(fetchStudentReadiness);
@@ -28,14 +28,16 @@ function SkillGapAnalysis() {
   }));
 
   return (
-    <div className="skillgap-page">
-      <div className="page-header">
-        <h1>Skill Gap Analysis</h1>
-        <p>
-          Placement readiness and skill gaps from your verified student
-          profile, so you know exactly what to work on.
-        </p>
-      </div>
+    <div className={embedded ? "skillgap-embedded" : "skillgap-page"}>
+      {!embedded && (
+        <div className="page-header">
+          <h1>Skill Gap Analysis</h1>
+          <p>
+            Placement readiness and skill gaps from your verified student
+            profile, so you know exactly what to work on.
+          </p>
+        </div>
+      )}
 
       {view.state === "loading" && (
         <div className="profile-section profile-loading">

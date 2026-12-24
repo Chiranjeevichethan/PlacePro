@@ -1,10 +1,9 @@
-import StatsCard from "../components/StatsCard";
 import { useEffect, useState } from 'react';
 import { usePredictionResult } from '../hooks/usePredictionResult';
 import { createRetryIntent } from '../services/retryIntent';
 import { saveProfilePrediction } from '../services/ownedProfiles';
 import SkillChip from "../components/SkillChip";
-import IconMark from "../components/IconMark";
+import { buildCareerReadinessView } from '../services/careerReadiness.js';
 import DashboardSalaryEstimate from '../components/DashboardSalaryEstimate';
 import {
   fetchPlacementSummary,
@@ -17,14 +16,30 @@ import { requireSource } from '../services/profileState.js';
 import { finiteNumberOrNull, percentOrNull } from '../services/resultDisplay.js';
 
 async function loadDashboard(profileId) {
-  const [placementSummary, performance, recommendations] = await Promise.all([
-    fetchPlacementSummary(profileId), fetchPerformance(profileId), fetchCompanyRecommendations(profileId, 3),
+  const [placementSummary, performance, recommendationResult] = await Promise.all([
+    fetchPlacementSummary(profileId),
+    fetchPerformance(profileId),
+    fetchCompanyRecommendations(profileId, 3).then(
+      (recommendations) => ({ recommendations }),
+      (error) => {
+        if (error?.status === 401 || error?.status === 403) throw error;
+        return { error: error?.message || "Company recommendations are unavailable." };
+      }
+    ),
   ]);
   const source = { profile_id: profileId, revision: performance.source_revision };
   requireSource(placementSummary, source);
-  requireSource(recommendations, source);
-  return { profile_id: profileId, source_revision: performance.source_revision,
-    placementSummary, performance, recommendations };
+  if (recommendationResult.recommendations) {
+    requireSource(recommendationResult.recommendations, source);
+  }
+  return {
+    profile_id: profileId,
+    source_revision: performance.source_revision,
+    placementSummary,
+    performance,
+    recommendations: recommendationResult.recommendations ?? null,
+    recommendationError: recommendationResult.error ?? null,
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -47,91 +62,51 @@ const formatDate = (timestamp) => {
   });
 };
 
-/* ------------------------------------------------------------------ */
-/* Static welcome art (decorative only — carries no data)              */
-/* ------------------------------------------------------------------ */
-
-function WelcomeArt() {
-  return (
-    <svg
-      className="welcome-art"
-      viewBox="0 0 300 190"
-      role="presentation"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path
-        className="art-area"
-        d="M20 150 L75 118 L130 128 L185 88 L240 100 L285 42 L285 150 Z"
-      />
-      <polyline
-        className="art-line"
-        points="20,150 75,118 130,128 185,88 240,100 285,42"
-      />
-      <rect className="art-bar" x="196" y="118" width="16" height="32" rx="4" />
-      <rect className="art-bar" x="222" y="100" width="16" height="50" rx="4" />
-      <rect className="art-bar" x="248" y="82" width="16" height="68" rx="4" />
-      <g className="art-cap">
-        <polygon points="196,44 226,34 256,44 226,54" />
-        <path d="M206 52 h40 v8 h-40 z" />
-        <line x1="244" y1="58" x2="256" y2="66" />
-        <circle cx="258" cy="68" r="3" />
-      </g>
-      <circle
-        cx="34"
-        cy="66"
-        r="22"
-        fill="none"
-        stroke="rgba(255,255,255,0.12)"
-        strokeWidth="1.5"
-      />
-      <circle
-        cx="120"
-        cy="28"
-        r="9"
-        fill="none"
-        stroke="rgba(255,255,255,0.14)"
-        strokeWidth="1.5"
-      />
-      <line
-        x1="0"
-        y1="182"
-        x2="96"
-        y2="118"
-        stroke="rgba(255,255,255,0.1)"
-        strokeWidth="1.5"
-      />
-      <circle className="art-node" cx="75" cy="118" r="4" />
-      <circle className="art-node" cx="185" cy="88" r="4" />
-      <circle className="art-node" cx="285" cy="42" r="4" />
-      <circle className="art-dot" cx="40" cy="90" r="2" />
-      <circle className="art-dot" cx="160" cy="150" r="2" />
-      <circle className="art-dot" cx="252" cy="140" r="2" />
-      <circle className="art-dot" cx="216" cy="60" r="2" />
-      <path className="art-sparkle" d="M96 40 l1.6 4.4 4.4 1.6 -4.4 1.6 -1.6 4.4 -1.6 -4.4 -4.4 -1.6 4.4 -1.6 Z" />
-      <path className="art-sparkle" d="M268 20 l1.4 3.6 3.6 1.4 -3.6 1.4 -1.4 3.6 -1.4 -3.6 -3.6 -1.4 3.6 -1.4 Z" />
-      <path className="art-sparkle" d="M46 130 l1.1 3 3 1.1 -3 1.1 -1.1 3 -1.1 -3 -3 -1.1 3 -1.1 Z" />
-      <path className="art-sparkle" d="M212 150 l1 2.8 2.8 1 -2.8 1 -1 2.8 -1 -2.8 -2.8 -1 2.8 -1 Z" />
-    </svg>
-  );
-}
+const formatChartDateParts = (timestamp) => {
+  if (typeof timestamp !== "string" || timestamp.length === 0) {
+    return { dateLabel: "", timeLabel: "" };
+  }
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return { dateLabel: "", timeLabel: "" };
+  }
+  return {
+    dateLabel: date.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+    }),
+    timeLabel: date.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    }),
+  };
+};
 
 /* ------------------------------------------------------------------ */
 /* Trend chart: real prediction history only. Empty -> no chart.       */
 /* ------------------------------------------------------------------ */
 
 function TrendChart({ history }) {
-  const width = 340;
-  const height = 150;
-  const padX = 26;
-  const padY = 18;
+  const width = 560;
+  const height = 168;
+  const padX = 58;
+  const padTop = 26;
+  const padBottom = 36;
 
   const points = (Array.isArray(history) ? history : [])
-    .map((entry) => ({
-      probability: pctOrNull(entry?.placement_probability),
-      label: formatDate(entry?.timestamp),
-    }))
+    .map((entry, index) => {
+      const parsedTime = typeof entry?.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
+      const parts = formatChartDateParts(entry?.timestamp);
+      return {
+        index,
+        ts: Number.isFinite(parsedTime) ? parsedTime : null,
+        probability: pctOrNull(entry?.placement_probability),
+        label: formatDate(entry?.timestamp),
+        ...parts,
+      };
+    })
     .filter((point) => point.probability !== null)
+    .sort((a, b) => (a.ts !== null && b.ts !== null ? a.ts - b.ts : a.index - b.index))
     .slice(-6);
 
   if (points.length === 0) {
@@ -145,16 +120,19 @@ function TrendChart({ history }) {
   const values = points.map((p) => p.probability);
   const minV = Math.min(...values) - 5;
   const maxV = Math.max(...values) + 5;
+  const span = Math.max(maxV - minV, 1);
 
   const x = (i) =>
-    padX + (i * (width - padX * 2)) / Math.max(points.length - 1, 1);
+    points.length === 1
+      ? width / 2
+      : padX + (i * (width - padX * 2)) / (points.length - 1);
   const y = (v) =>
-    height - padY - ((v - minV) / (maxV - minV)) * (height - padY * 2);
+    height - padBottom - ((v - minV) / span) * (height - padTop - padBottom);
 
   const linePoints = points.map((p, i) => `${x(i)},${y(p.probability)}`).join(" ");
-  const areaPoints = `${padX},${height - padY} ${linePoints} ${
+  const areaPoints = `${padX},${height - padBottom} ${linePoints} ${
     width - padX
-  },${height - padY}`;
+  },${height - padBottom}`;
 
   return (
     <div
@@ -171,42 +149,66 @@ function TrendChart({ history }) {
       >
         <defs>
           <linearGradient id="trendArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#2563eb" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#7c3aed" stopOpacity="0" />
+            <stop offset="0%" stopColor="#2356a8" stopOpacity="0.24" />
+            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
           </linearGradient>
           <linearGradient id="trendLine" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#2563eb" />
-            <stop offset="100%" stopColor="#7c3aed" />
+            <stop offset="0%" stopColor="#193f80" />
+            <stop offset="100%" stopColor="#2356a8" />
           </linearGradient>
         </defs>
 
         <line
           x1={padX}
-          y1={height - padY}
+          y1={height - padBottom}
           x2={width - padX}
-          y2={height - padY}
+          y2={height - padBottom}
           className="chart-grid-line"
         />
 
-        <polygon points={areaPoints} fill="url(#trendArea)" />
-        <polyline points={linePoints} className="chart-line" fill="none" />
+        {points.length > 1 && (
+          <>
+            <polygon points={areaPoints} fill="url(#trendArea)" />
+            <polyline points={linePoints} className="chart-line" fill="none" />
+          </>
+        )}
 
-        {points.map((point, i) => (
-          <g key={`${point.label}-${i}`}>
-            <circle cx={x(i)} cy={y(point.probability)} r="4" className="chart-dot" />
-            <text x={x(i)} y={height - 5} textAnchor="middle" className="chart-label">
-              {point.label}
-            </text>
-            <text
-              x={x(i)}
-              y={y(point.probability) - 9}
-              textAnchor="middle"
-              className="chart-value"
-            >
-              {point.probability}%
-            </text>
-          </g>
-        ))}
+        {points.map((point, i) => {
+          const cx = x(i);
+          const cy = y(point.probability);
+          return (
+            <g key={`${point.label}-${i}`}>
+              <circle cx={cx} cy={cy} r="4.5" className="chart-dot" />
+              <text
+                x={cx}
+                y={cy - 10}
+                textAnchor="middle"
+                className="chart-value"
+              >
+                {point.probability}%
+              </text>
+              <text
+                x={cx}
+                y={height - 18}
+                textAnchor="middle"
+                className="chart-label"
+              >
+                {point.dateLabel ? (
+                  <>
+                    <tspan x={cx} dy="0">{point.dateLabel}</tspan>
+                    {point.timeLabel && (
+                      <tspan x={cx} dy="12" className="chart-sublabel">
+                        {point.timeLabel}
+                      </tspan>
+                    )}
+                  </>
+                ) : (
+                  point.label
+                )}
+              </text>
+            </g>
+          );
+        })}
       </svg>
     </div>
   );
@@ -216,13 +218,46 @@ function TrendChart({ history }) {
 /* Small building blocks                                               */
 /* ------------------------------------------------------------------ */
 
+function timeGreeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function formatEligibilityLabel(status) {
+  if (status === "ELIGIBLE") return "Eligible";
+  if (status === "NOT_ELIGIBLE") return "Not eligible";
+  if (status === "INCOMPLETE") return "Incomplete";
+  return "Status unavailable";
+}
+
+function eligibilityTagClass(status) {
+  if (status === "ELIGIBLE") return "meridian-tag meridian-tag--success";
+  if (status === "NOT_ELIGIBLE") return "meridian-tag meridian-tag--error";
+  if (status === "INCOMPLETE") return "meridian-tag meridian-tag--warning";
+  return "meridian-tag";
+}
+
+function TickRuler({ percent }) {
+  const totalTicks = 32;
+  const filledTicks = percent === null ? 0 : Math.round((percent / 100) * totalTicks);
+  return (
+    <div className="meridian-tick-ruler" aria-hidden="true">
+      {Array.from({ length: totalTicks }, (_, idx) => (
+        <span
+          key={idx}
+          className={`meridian-tick${idx < filledTicks ? " is-filled" : ""}${idx === filledTicks - 1 && filledTicks > 0 ? " is-marker" : ""}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 function LoadingCard() {
   return (
     <div className="dash-card">
-      <div className="dash-card-header">
-        <IconMark name="overview" className="dash-card-icon blue" />
-        <h2>Loading dashboard…</h2>
-      </div>
+      <h2>Loading dashboard…</h2>
       <p className="skills-empty">
         Fetching your real profile, readiness and assessment data.
       </p>
@@ -233,10 +268,7 @@ function LoadingCard() {
 function ErrorState({ message, onRetry }) {
   return (
     <div className="dash-card">
-      <div className="dash-card-header">
-        <IconMark name="improve" className="dash-card-icon orange" />
-        <h2>Dashboard unavailable</h2>
-      </div>
+      <h2>Dashboard unavailable</h2>
       <div className="error-banner" role="alert">
         {message}
       </div>
@@ -279,14 +311,13 @@ function Dashboard({ onNavigate }) {
   if (loading) {
     return (
       <div className="dashboard">
-        <div className="dashboard-welcome">
-          <div className="welcome-content">
-            <h1>Welcome back, {userName}! 👋</h1>
-            <p>Track your placement readiness and get AI-powered insights.</p>
-            <span className="welcome-badge">AI-Powered Intelligence</span>
+        <header className="editorial-header">
+          <div className="editorial-header-copy">
+            <span className="editorial-eyebrow">STUDENT OVERVIEW</span>
+            <h1>Welcome back, {userName}</h1>
+            <p>Review your verified readiness, model estimates, and recommended next steps.</p>
           </div>
-          <WelcomeArt />
-        </div>
+        </header>
         <LoadingCard />
       </div>
     );
@@ -295,14 +326,13 @@ function Dashboard({ onNavigate }) {
   if (pageError) {
     return (
       <div className="dashboard">
-        <div className="dashboard-welcome">
-          <div className="welcome-content">
-            <h1>Welcome back, {userName}! 👋</h1>
-            <p>Track your placement readiness and get AI-powered insights.</p>
-            <span className="welcome-badge">AI-Powered Intelligence</span>
+        <header className="editorial-header">
+          <div className="editorial-header-copy">
+            <span className="editorial-eyebrow">STUDENT OVERVIEW</span>
+            <h1>Welcome back, {userName}</h1>
+            <p>Review your verified readiness, model estimates, and recommended next steps.</p>
           </div>
-          <WelcomeArt />
-        </div>
+        </header>
         <ErrorState message={pageError} onRetry={handleRetry} />
       </div>
     );
@@ -318,7 +348,6 @@ function Dashboard({ onNavigate }) {
     ...rawSummary,
   };
   const predictionHistory = data.performance?.prediction_history ?? [];
-  const assessmentHistory = data.performance?.assessment_history ?? [];
 
   const profileName = userName;
 
@@ -326,7 +355,6 @@ function Dashboard({ onNavigate }) {
   const predictionProbability = rawProbability !== null && rawProbability >= 0 && rawProbability <= 1
     ? pctOrNull(rawProbability) : null;
   const predictionLabel = data.placementSummary?.prediction;
-  const predictionConfidence = pctOrNull(data.placementSummary?.confidence);
   const modelVersion = data.placementSummary?.model_version;
   const readyForPrediction = Boolean(data.placementSummary?.ready_for_prediction);
 
@@ -340,10 +368,6 @@ function Dashboard({ onNavigate }) {
   );
 
   const assessmentsCount = finiteNumberOrNull(summary.assessments_count);
-  const skillsAssessed = finiteNumberOrNull(summary.skills_assessed);
-  const averageScore = pctValue(summary.average_score);
-
-  const skillsTracked = finiteNumberOrNull(summary.skills_tracked);
 
   const recommendedCompanies = [
     ...(Array.isArray(data.recommendations?.recommendations?.recommended)
@@ -366,358 +390,209 @@ function Dashboard({ onNavigate }) {
     }))
     .filter((entry) => typeof entry.skill === "string" && entry.skill.length > 0);
 
-  const donutPercent = readinessScore ?? 0;
-  const predictionDisplay = predictionLabel === "PLACED" ? "LIKELY PLACED"
-    : predictionLabel === "NOT PLACED" ? "PLACEMENT RISK" : "Prediction label unavailable";
+  const predictionDisplay = predictionLabel === "PLACED" ? "Likely placed"
+    : predictionLabel === "NOT PLACED" ? "Placement risk" : "Prediction label unavailable";
+  const readinessView = buildCareerReadinessView(data.performance, data.recommendations);
+  const nextActions = Array.isArray(readinessView?.actions) ? readinessView.actions.slice(0, 4) : [];
+  const filledSegments = readinessScore === null ? 0 : Math.max(1, Math.min(4, Math.ceil(readinessScore / 25)));
+  const topCompany = recommendedCompanies[0] ?? null;
+  const todayLabel = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
   return (
-    <div className="dashboard">
-      <div className="dashboard-welcome">
-        <div className="welcome-content">
-          <h1>Welcome back, {profileName}! 👋</h1>
-          <p>Track your placement readiness and get AI-powered insights.</p>
-          <span className="welcome-badge">AI-Powered Intelligence</span>
+    <div className="dashboard meridian-dashboard">
+      <header className="meridian-page-header">
+        <div>
+          <p className="meridian-date-subtitle">{todayLabel}</p>
+          <h1>{timeGreeting()}, {profileName}</h1>
         </div>
-        <WelcomeArt />
-      </div>
-
-      <div className="stats-grid">
-        <StatsCard
-          title="Readiness Score"
-          value={readinessScore === null ? "Not available" : `${readinessScore}%`}
-          description={readinessLevel ?? "Backend readiness analysis"}
-          icon="placement"
-          accent="green"
-        />
-        <StatsCard
-          title="Placement Prediction"
-          value={
-            predictionProbability === null
-              ? "No prediction yet"
-              : `${predictionProbability}%`
-          }
-          description={
-            predictionProbability === null
-              ? readyForPrediction
-                ? "Run your first prediction"
-                : "Complete your profile to enable prediction"
-              : predictionDisplay
-          }
-          icon="prediction"
-          accent="blue"
-          chip={predictionProbability === null ? null : "MODEL ESTIMATE"}
-        />
-        <StatsCard
-          title="Profile Completion"
-          value={
-            completionPercentage === null ? "Not available" : `${completionPercentage}%`
-          }
-          description="Verified profile completeness"
-          icon="profile"
-          accent="purple"
-        />
-        <StatsCard
-          title="Assessments Taken"
-          value={assessmentsCount === null ? "Not available" : String(assessmentsCount)}
-          description={
-            averageScore === null
-              ? "Take a mock test to see scores"
-              : `Avg score ${averageScore}% across ${skillsAssessed ?? "—"} skills${
-                  skillsTracked !== null ? `, ${skillsTracked} tracked` : ""
-                }`
-          }
-          icon="mocktest"
-          accent="orange"
-        />
-      </div>
-
-      <div className="dashboard-grid dashboard-estimates">
-        <section className="dash-card dashboard-estimate-card" aria-labelledby="dashboard-probability-title">
-          <div className="dash-card-header">
-            <IconMark name="prediction" className="dash-card-icon blue" />
-            <h2 id="dashboard-probability-title">Placement Probability</h2>
-            <span className="dashboard-model-chip">MODEL ESTIMATE</span>
-          </div>
-          {predictionProbability === null ? <>
-            <p className="dashboard-estimate-empty">Placement estimate unavailable.</p>
-            <p className="dashboard-estimate-inputs">
-              {readyForPrediction ? 'Run a placement prediction to view a model estimate.'
-                : 'Complete and confirm your profile inputs to enable a placement estimate.'}
-            </p>
-          </> : <>
-            <p className="dashboard-estimate-value">{predictionProbability}%</p>
-            <p className="dashboard-estimate-caption">{predictionDisplay}</p>
-            <div className="dashboard-probability-meter" role="meter"
-              aria-labelledby="dashboard-probability-title" aria-describedby="dashboard-probability-note"
-              aria-valuemin={0} aria-valuemax={100} aria-valuenow={predictionProbability}
-              aria-valuetext={`${predictionProbability}% estimated placement probability`}>
-              <span aria-hidden="true" style={{ width: `${predictionProbability}%` }} />
-            </div>
-            <div className="dashboard-meter-scale" aria-hidden="true"><span>0%</span><span>100%</span></div>
-          </>}
-          <p className="dashboard-estimate-qualification" id="dashboard-probability-note">
-            A model estimate from your profile, not a measured placement outcome or a guaranteed offer.
-          </p>
-          <button type="button" className="dashboard-action-link" onClick={() => onNavigate('prediction')}>
-            Open Placement Prediction <span aria-hidden="true">→</span>
+        <div className="meridian-header-actions">
+          <button type="button" className="dash-btn secondary" onClick={() => onNavigate("prediction")}>
+            Run prediction
           </button>
-          <p className="dashboard-estimate-caption">Save a profile prediction below to add it to your history.</p>
+          <button type="button" className="dash-btn primary" onClick={() => onNavigate("readiness")}>
+            Open career readiness
+          </button>
+        </div>
+      </header>
+
+      <section className="meridian-position-panel" aria-label="Placement and readiness position">
+        <div className="meridian-position-prob">
+          <div className="meridian-panel-top">
+            <h2>Placement probability</h2>
+            <span className="meridian-tag meridian-tag--neutral">Model estimate</span>
+          </div>
+          {predictionProbability === null ? (
+            <p className="dashboard-estimate-empty">
+              {readyForPrediction ? "Run a placement prediction to view a model estimate." : "Complete your profile to enable a placement estimate."}
+            </p>
+          ) : (
+            <>
+              <div className="meridian-hero-row">
+                <strong className="meridian-hero-number">{predictionProbability}%</strong>
+                <span className="meridian-hero-label">{predictionDisplay}</span>
+              </div>
+              <TickRuler percent={predictionProbability} />
+              <div className="meridian-ruler-scale" aria-hidden="true">
+                <span>0</span><span>50</span><span>100</span>
+              </div>
+            </>
+          )}
+          <p className="meridian-muted-note">
+            A model estimate from your profile{modelVersion ? ` (${modelVersion})` : ""}. Not a measured outcome or a guaranteed offer.
+          </p>
+        </div>
+
+        <div className="meridian-position-readiness">
+          <div className="meridian-panel-top">
+            <h2>Readiness</h2>
+            <span className="meridian-tag meridian-tag--neutral">Rule-based</span>
+          </div>
+          <div className="meridian-kpi-row">
+            <strong className="meridian-kpi-number">{readinessScore === null ? "—" : `${readinessScore}%`}</strong>
+            <span className="meridian-readiness-level">{readinessLevel ?? "Unavailable"}</span>
+          </div>
+          <div
+            className="meridian-segments"
+            role="meter"
+            aria-label="Rule-based readiness"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={readinessScore ?? 0}
+          >
+            {[0, 1, 2, 3].map((seg) => (
+              <span key={seg} className={seg < filledSegments ? "is-filled" : ""} />
+            ))}
+          </div>
+          <p className="meridian-muted-note">
+            A preparation score from your verified profile. Separate from placement probability.
+          </p>
+          <div className="meridian-stat-rows">
+            <div className="meridian-stat-row">
+              <span>Profile completeness</span>
+              <strong>{completionPercentage === null ? "—" : `${completionPercentage}%`}</strong>
+            </div>
+            <div className="meridian-stat-row">
+              <span>Assessments taken</span>
+              <strong>{assessmentsCount === null ? "—" : assessmentsCount}</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="meridian-mid-grid">
+        <section className="meridian-panel" aria-labelledby="do-next-title">
+          <div className="meridian-panel-top">
+            <h2 id="do-next-title">Do these next</h2>
+            <button type="button" className="dashboard-action-link" onClick={() => onNavigate("readiness")}>
+              All {readinessView?.actions?.length || 0} actions <span aria-hidden="true">→</span>
+            </button>
+          </div>
+          {nextActions.length > 0 ? (
+            <ol className="meridian-action-list">
+              {nextActions.map((item, idx) => (
+                <li key={item.id} className="meridian-action-row">
+                  <span className="meridian-step-index">{idx + 1}</span>
+                  <div className="meridian-action-body">
+                    <div className="meridian-action-title-row">
+                      <strong>{item.title}</strong>
+                      {item.priority && item.priority !== "Priority unavailable" && (
+                        <span className={`meridian-tag ${item.priority === "High" ? "meridian-tag--warning" : "meridian-tag--neutral"}`}>
+                          {item.priority}
+                        </span>
+                      )}
+                    </div>
+                    <p>{item.description}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="dash-btn secondary meridian-row-btn"
+                    onClick={() => onNavigate(item.destination === "edit-profile" ? "profile" : item.destination)}
+                  >
+                    {item.destination === "skillgap" ? "Resources" : item.destination === "mocktests" ? "Start a test" : "Review"}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="skills-empty">No open actions reported for your current profile.</p>
+          )}
         </section>
+
         <DashboardSalaryEstimate profile={profile} profileKey={profileKey}
           profileLoading={profileLoading} profileError={profileError} onNavigate={onNavigate} />
       </div>
 
-      <div className="dashboard-grid">
-        <div className="dash-card">
-          <div className="dash-card-header">
-            <IconMark name="overview" className="dash-card-icon blue" />
-            <h2>Readiness Overview</h2>
+      <section className="meridian-ruled-3col" aria-label="Readiness, history, and company summary">
+        <div className="meridian-ruled-col">
+          <h3>Strengths and gaps</h3>
+          <div className="skill-chip-row">
+            {strengthNames.slice(0, 4).map((skill) => (
+              <SkillChip key={skill} skill={skill} variant="matched" />
+            ))}
+            {gapEntries.slice(0, 4).map((entry) => (
+              <SkillChip key={entry.skill} skill={entry.skill} variant="missing" />
+            ))}
+            {strengthNames.length === 0 && gapEntries.length === 0 && (
+              <p className="skills-empty">No skills or gaps reported yet.</p>
+            )}
           </div>
+          <button type="button" className="dashboard-action-link" onClick={() => onNavigate("readiness")}>
+            Explore skill gaps <span aria-hidden="true">→</span>
+          </button>
+        </div>
 
-          <div className="overview-body">
-            <div
-              className="donut"
-              style={{
-                background: `conic-gradient(#2563eb 0deg, #7c3aed ${
-                  donutPercent * 3.6
-                }deg, #eef2ff ${donutPercent * 3.6}deg 360deg)`,
-              }}
-            >
-              <div className="donut-center">
-                <span className="donut-value">
-                  {readinessScore === null ? "—" : `${readinessScore}%`}
+        <div className="meridian-ruled-col">
+          <h3>Prediction history</h3>
+          {predictionHistory.length >= 2 ? (
+            <TrendChart history={predictionHistory} />
+          ) : predictionHistory.length === 1 ? (
+            <div className="meridian-single-history">
+              <div className="meridian-stat-row">
+                <span>{formatDate(predictionHistory[0]?.timestamp) || "Recorded estimate"}</span>
+                <strong>{pctOrNull(predictionHistory[0]?.placement_probability)}%</strong>
+              </div>
+              <p className="meridian-muted-note">One saved prediction. A trend line appears after the second.</p>
+            </div>
+          ) : (
+            <p className="skills-empty">No predictions recorded yet.</p>
+          )}
+          <button
+            type="button"
+            className="dash-btn secondary"
+            disabled={!readyForPrediction || savedPrediction.busy || Boolean(savedPrediction.result)}
+            onClick={() => savedPrediction.run(inputs)}
+          >
+            {savedPrediction.busy ? "Saving prediction…" : savedPrediction.result ? "Profile prediction saved" : "Save profile prediction"}
+          </button>
+          {savedPrediction.error && <p className="error-banner" role="alert">{savedPrediction.error}</p>}
+        </div>
+
+        <div className="meridian-ruled-col">
+          <h3>Top company match</h3>
+          {data.recommendationError ? (
+            <p className="skills-empty" role="status">Company recommendations are unavailable right now.</p>
+          ) : topCompany ? (
+            <>
+              <div className="meridian-stat-row">
+                <strong>{topCompany.company_name ?? "Unknown company"}</strong>
+                <span className={eligibilityTagClass(topCompany.eligibility_status)}>
+                  {formatEligibilityLabel(topCompany.eligibility_status)}
                 </span>
-                <span className="donut-label">Readiness</span>
               </div>
-            </div>
-
-            <div className="overview-legend">
-              <div className="legend-row">
-                <span className="legend-dot placed"></span>
-                <span>Readiness level</span>
-                <strong>{readinessLevel ?? "Not available"}</strong>
+              <div className="meridian-stat-row">
+                <span>Recommendation score</span>
+                <strong>{pctValue(topCompany.recommendation_score) ?? "—"}%</strong>
               </div>
-              <div className="legend-row">
-                <span className="legend-dot not-placed"></span>
-                <span>Profile completion</span>
-                <strong>
-                  {completionPercentage === null ? "—" : `${completionPercentage}%`}
-                </strong>
-              </div>
-              {modelVersion && (
-                <div className="legend-row">
-                  <span className="legend-dot placed"></span>
-                  <span>Model</span>
-                  <strong>{modelVersion}</strong>
-                </div>
-              )}
-              {predictionConfidence !== null && (
-                <div className="legend-row">
-                  <span className="legend-dot not-placed"></span>
-                  <span>Prediction confidence</span>
-                  <strong>{predictionConfidence}%</strong>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <p className="dash-card-note">
-            Rule-based readiness from your verified profile — not an ML accuracy value.
-          </p>
-        </div>
-
-        <div className="dash-card">
-          <div className="dash-card-header">
-            <IconMark name="trend" className="dash-card-icon purple" />
-            <h2>Prediction Trend</h2>
-          </div>
-
-          <TrendChart history={predictionHistory} />
-
-          <p className="dash-card-note">
-            {predictionHistory.length > 0
-              ? "Each point is one real backend prediction."
-              : "No predictions recorded yet — the chart is intentionally empty."}
-          </p>
-        </div>
-      </div>
-
-      <div className="dashboard-grid">
-        <div className="dash-card">
-          <div className="dash-card-header">
-            <IconMark name="strengths" className="dash-card-icon green" />
-            <h2>Top Strength Areas</h2>
-          </div>
-
-          {strengthNames.length > 0 ? (
-            <div className="skill-chip-row">
-              {strengthNames.slice(0, 6).map((skill) => (
-                <SkillChip key={skill} skill={skill} variant="matched" />
-              ))}
-            </div>
-            ) : (
-            <p className="skills-empty">No strengths reported yet.</p>
-          )}
-
-          <p className="dash-card-note">From the backend readiness analysis.</p>
-        </div>
-
-        <div className="dash-card">
-          <div className="dash-card-header">
-            <IconMark name="improve" className="dash-card-icon orange" />
-            <h2>Areas to Improve</h2>
-          </div>
-
-          {gapEntries.length > 0 ? (
-            <ul className="dashboard-gap-list">
-              {gapEntries.slice(0, 4).map((entry) => (
-                <li key={entry.skill}>
-                  <strong>{entry.skill}</strong>
-                  {entry.priority && (
-                    <span className="dashboard-priority-chip">{entry.priority}</span>
-                  )}
-                  {entry.reason && <p>{entry.reason}</p>}
-                </li>
-              ))}
-            </ul>
+              <p className="meridian-muted-note">Company requirements are sample data, not real hiring criteria.</p>
+            </>
           ) : (
-            <p className="skills-empty">No skill gaps reported yet.</p>
+            <p className="skills-empty">No company recommendations available yet.</p>
           )}
-
-          <p className="dash-card-note">From the backend readiness analysis.</p>
-          <button type="button" className="dashboard-action-link" onClick={() => onNavigate('skillgap')}>
-            Explore skill gaps and learning resources <span aria-hidden="true">→</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="dashboard-grid">
-        <div className="dash-card">
-          <div className="dash-card-header">
-            <IconMark name="mocktest" className="dash-card-icon blue" />
-            <h2>Recent Assessments</h2>
-          </div>
-
-          {assessmentHistory.length > 0 ? (
-            <ul className="dashboard-assessment-list">
-              {assessmentHistory.slice(-3).reverse().map((entry) => {
-                const score = pctValue(entry?.score);
-                return (
-                  <li key={entry?.assessment_id ?? `${entry?.skill}-${entry?.timestamp}`}>
-                    <strong>{entry?.skill ?? "Unknown skill"}</strong>
-                    <span className="dashboard-priority-chip">
-                      {entry?.level ?? "Level not available"}
-                    </span>
-                    <span className="skills-empty">
-                      {score === null ? "Score not available" : `Score ${score}%`}
-                      {entry?.timestamp ? ` · ${formatDate(entry.timestamp)}` : ""}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="skills-empty">
-              No assessments yet — take a mock test to see real results here.
-            </p>
-          )}
-
-          <p className="dash-card-note">Verified backend assessment evidence.</p>
-          <button type="button" className="dashboard-action-link" onClick={() => onNavigate('mocktests')}>
-            Take a practice assessment <span aria-hidden="true">→</span>
-          </button>
-        </div>
-
-        <div className="dash-card">
-          <div className="dash-card-header">
-            <IconMark name="company" className="dash-card-icon purple" />
-            <h2>Top Recommended Companies</h2>
-          </div>
-
-          {recommendedCompanies.length > 0 ? (
-            <ul className="dashboard-assessment-list">
-              {recommendedCompanies.map((item) => {
-                const score = pctValue(item?.recommendation_score);
-                return (
-                  <li key={item?.company_id ?? item?.company_name}>
-                    <strong>{item?.company_name ?? "Unknown company"}</strong>
-                    <span className="dashboard-priority-chip">
-                      {item?.eligibility_status ?? "Status not available"}
-                    </span>
-                    <span className="skills-empty">
-                      {score === null
-                        ? "Score not available"
-                        : `Match score ${score}%`}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="skills-empty">No recommendations available yet.</p>
-          )}
-
-          <p className="dash-card-note">
-            Company requirements are sample/demo data — not real hiring criteria.
-          </p>
-          <button type="button" className="dashboard-action-link" onClick={() => onNavigate('companies')}>
+          <button type="button" className="dashboard-action-link" onClick={() => onNavigate("companies")}>
             Explore company matches <span aria-hidden="true">→</span>
           </button>
         </div>
-      </div>
-
-      <div className="info-note">
-        <svg
-          className="info-note-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="10" />
-          <line x1="12" y1="16" x2="12" y2="12" />
-          <line x1="12" y1="8" x2="12.01" y2="8" />
-        </svg>
-        <span>
-          <strong>Sample company data:</strong> Company requirements shown in
-          recommendations are sample data for the eligibility engine — not real
-          hiring criteria. All readiness, prediction and assessment values come
-          from your verified backend profile.
-        </span>
-      </div>
-
-      <div className="dashboard-actions">
-        <button type="button" className="dash-btn primary"
-          disabled={!readyForPrediction || savedPrediction.busy || Boolean(savedPrediction.result)}
-          onClick={() => savedPrediction.run(inputs)}>
-          {savedPrediction.busy ? 'Saving prediction…' : savedPrediction.result ? 'Profile prediction saved' : 'Save profile prediction'}
-        </button>
-        <button
-          type="button"
-          className="dash-btn primary"
-          onClick={() => onNavigate("performance")}
-        >
-          View Full Analysis
-        </button>
-        <button
-          type="button"
-          className="dash-btn secondary"
-          onClick={() => onNavigate("companies")}
-        >
-          View Recommendations
-        </button>
-        <button
-          type="button"
-          className="dash-btn secondary"
-          onClick={() => onNavigate("prediction")}
-        >
-          Run New Prediction
-        </button>
-      </div>
-      {savedPrediction.error && <p className="error-banner" role="alert">{savedPrediction.error}</p>}
+      </section>
     </div>
   );
 }

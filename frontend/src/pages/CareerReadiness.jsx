@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import IconMark from '../components/IconMark';
 import { useProfileResource } from '../hooks/useProfileResource';
 import { useStudentProfileContext } from '../hooks/useStudentProfileContext';
@@ -6,10 +6,31 @@ import { fetchCompanyRecommendations, fetchPerformance } from '../services/api';
 import { buildCareerReadinessView } from '../services/careerReadiness.js';
 import LearningRoadmap from '../components/LearningRoadmap.jsx';
 import GoalManagement from '../components/GoalManagement.jsx';
+import SkillGapAnalysis from './SkillGapAnalysis.jsx';
+import PerformanceAnalysis from './PerformanceAnalysis.jsx';
 import { buildLearningRoadmap } from '../services/learningRoadmap.js';
 import { studentJourney } from '../services/studentJourney.js';
 import { requireSource } from '../services/profileState.js';
 import { displayPercentOrNull } from '../services/performanceDisplay.js';
+
+const CAREER_SECTIONS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'skill-gaps', label: 'Skill Gaps' },
+  { id: 'performance', label: 'Performance' },
+  { id: 'roadmap', label: 'Learning Roadmap' },
+];
+
+function readCareerSectionFromLocation(focusGoalManagement = false) {
+  if (focusGoalManagement || typeof window === 'undefined') return 'overview';
+  const section = new URLSearchParams(window.location.search).get('section');
+  if (section === 'skill-gaps' || section === 'performance' || section === 'roadmap' || section === 'overview') {
+    return section;
+  }
+  const hash = window.location.hash.replace(/^#/, '');
+  if (hash === 'skill-gaps' || hash === 'performance' || hash === 'roadmap') return hash;
+  if (hash === 'learning-roadmap') return 'roadmap';
+  return 'overview';
+}
 
 async function loadCareerReadiness(profileId) {
   const [performance, recommendationResult] = await Promise.all([
@@ -41,7 +62,7 @@ function PageHeader() {
   return (
     <div className="page-header">
       <h1>Career Readiness</h1>
-      <p>Review the preparation evidence in your confirmed profile, choose a next step, and track recorded activity.</p>
+      <p>Understand your current skills, identify areas to improve and follow a learning plan to prepare for placements.</p>
     </div>
   );
 }
@@ -90,6 +111,7 @@ function formatRecordedDate(value) {
 
 function VerifiedCareerReadiness({ onNavigate, onEditProfile, active, focusGoalManagement, notificationTarget, onNotificationTargetHandled }) {
   const { data, loading, error, refetch } = useProfileResource(loadCareerReadiness);
+  const [section, setSection] = useState(() => readCareerSectionFromLocation(focusGoalManagement));
   const wasActive = useRef(active);
 
   useEffect(() => {
@@ -97,6 +119,41 @@ function VerifiedCareerReadiness({ onNavigate, onEditProfile, active, focusGoalM
     wasActive.current = active;
     if (returnedToPage) refetch();
   }, [active, refetch]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncSection = () => setSection(readCareerSectionFromLocation(false));
+    window.addEventListener('popstate', syncSection);
+    return () => window.removeEventListener('popstate', syncSection);
+  }, []);
+
+  const selectSection = (nextSection) => {
+    setSection(nextSection);
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (nextSection === 'overview') url.searchParams.delete('section');
+    else url.searchParams.set('section', nextSection);
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
+  };
+
+  const handleTabKeyDown = (event) => {
+    const order = CAREER_SECTIONS.map((item) => item.id);
+    const currentIndex = order.indexOf(section);
+    let nextSection = null;
+    if (event.key === 'ArrowRight') nextSection = order[(currentIndex + 1) % order.length];
+    else if (event.key === 'ArrowLeft') nextSection = order[(currentIndex - 1 + order.length) % order.length];
+    else if (event.key === 'Home') nextSection = order[0];
+    else if (event.key === 'End') nextSection = order[order.length - 1];
+    if (!nextSection) return;
+    event.preventDefault();
+    selectSection(nextSection);
+    if (typeof document !== 'undefined') {
+      document.getElementById(`career-tab-${nextSection}`)?.focus();
+    }
+  };
 
   if (loading) {
     return <div className="career-readiness-page"><PageHeader />
@@ -128,6 +185,34 @@ function VerifiedCareerReadiness({ onNavigate, onEditProfile, active, focusGoalM
   return (
     <div className="career-readiness-page">
       <PageHeader />
+
+      <div className="career-mode-bar">
+        <div className="career-mode-tabs" role="tablist" aria-label="Career readiness sections">
+          {CAREER_SECTIONS.map((item) => (
+            <button
+              key={item.id}
+              id={`career-tab-${item.id}`}
+              type="button"
+              role="tab"
+              aria-selected={section === item.id}
+              aria-controls={`career-panel-${item.id}`}
+              tabIndex={section === item.id ? 0 : -1}
+              className={`career-mode-tab${section === item.id ? ' is-active' : ''}`}
+              onClick={() => selectSection(item.id)}
+              onKeyDown={handleTabKeyDown}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div
+        id="career-panel-overview"
+        role="tabpanel"
+        aria-labelledby="career-tab-overview"
+        hidden={section !== 'overview'}
+      >
 
       <section className="career-readiness-hero" aria-labelledby="career-overview-title">
         <div className="career-score-block">
@@ -165,7 +250,7 @@ function VerifiedCareerReadiness({ onNavigate, onEditProfile, active, focusGoalM
       <section className="career-readiness-section career-planner-section" aria-labelledby="career-actions-title">
         <div className="career-section-heading">
           <div><span className="career-eyebrow">TODAY'S FOCUS · FROM YOUR CURRENT EVIDENCE</span><h2 id="career-actions-title">Personalized action plan</h2></div>
-          <button type="button" className="dashboard-action-link" onClick={() => onNavigate('skillgap')}>Open Skill Gap Analysis <span aria-hidden="true">→</span></button>
+          <button type="button" className="dashboard-action-link" onClick={() => selectSection('skill-gaps')}>Open Skill Gaps <span aria-hidden="true">→</span></button>
         </div>
         <p className="career-planner-intro">Actions are ordered from profile completeness, backend skill-gap priority, and recorded assessment evidence. There are no artificial scores, deadlines, or streaks.</p>
         <p className="career-plan-summary" role="status">{view.actions.length === 0
@@ -183,11 +268,16 @@ function VerifiedCareerReadiness({ onNavigate, onEditProfile, active, focusGoalM
                   {item.skill && <span className="career-action-skill">{item.skill}</span>}
                   <h3>{item.title}</h3>
                   <p>{item.description}</p>
-                  <p className="career-action-rationale"><strong>Why this is here:</strong> {item.rationale}</p>
-                  <p className="career-action-follow-up"><strong>After this:</strong> {item.followUp}</p>
+                  <details className="meridian-why-disclosure">
+                    <summary>Why this is here</summary>
+                    <p className="career-action-rationale">{item.rationale}</p>
+                    <p className="career-action-follow-up"><strong>After this:</strong> {item.followUp}</p>
+                  </details>
                 </div>
                 <button type="button" className="dash-btn secondary" aria-label={item.cta} onClick={() => {
                   if (item.destination === 'edit-profile') onEditProfile();
+                  else if (item.destination === 'skillgap') selectSection('skill-gaps');
+                  else if (item.destination === 'performance') selectSection('performance');
                   else onNavigate(item.destination);
                 }}>{item.cta}</button>
               </li>
@@ -199,14 +289,19 @@ function VerifiedCareerReadiness({ onNavigate, onEditProfile, active, focusGoalM
         <p className="career-data-note">Action completion is not checked off when you open a page. Items update only when the existing profile, readiness, assessment, or prediction records support a change.</p>
       </section>
 
-      <LearningRoadmap view={view} roadmap={roadmap} onNavigate={onNavigate} onEditProfile={onEditProfile} />
-      <GoalManagement profileId={data.profile_id} actions={view.actions} roadmap={roadmap} active={active} focusOnHash={focusGoalManagement} onNavigate={onNavigate}
-        focusTarget={notificationTarget} onFocusTargetHandled={onNotificationTargetHandled} />
+      <details className="career-goals-disclosure" open={focusGoalManagement || Boolean(notificationTarget)}>
+        <summary>
+          <strong>Personal Goals &amp; Milestones</strong>
+          <span>Optional goal planner — click to expand</span>
+        </summary>
+        <GoalManagement profileId={data.profile_id} actions={view.actions} roadmap={roadmap} active={active} focusOnHash={focusGoalManagement} onNavigate={onNavigate}
+          focusTarget={notificationTarget} onFocusTargetHandled={onNotificationTargetHandled} />
+      </details>
 
       <section className="career-readiness-section" aria-labelledby="career-recorded-title">
         <div className="career-section-heading">
           <div><span className="career-eyebrow">SERVER-RECORDED EVIDENCE</span><h2 id="career-recorded-title">Progress on record</h2></div>
-          <button type="button" className="dashboard-action-link" onClick={() => onNavigate('performance')}>Open Performance Analysis <span aria-hidden="true">→</span></button>
+          <button type="button" className="dashboard-action-link" onClick={() => selectSection('performance')}>Open Performance <span aria-hidden="true">→</span></button>
         </div>
         {view.recordedActivity.length > 0 ? (
           <ul className="career-recorded-list">
@@ -255,7 +350,7 @@ function VerifiedCareerReadiness({ onNavigate, onEditProfile, active, focusGoalM
           {view.skillNames.length > 0
             ? <ul className="career-skill-list">{view.skillNames.slice(0, 5).map((skill) => <li key={skill}>{skill}</li>)}</ul>
             : <p className="career-data-note">No skill names were returned in the current profile evidence.</p>}
-          <button type="button" className="dashboard-action-link" onClick={() => onNavigate('skillgap')}>Review skills and resources <span aria-hidden="true">→</span></button>
+          <button type="button" className="dashboard-action-link" onClick={() => selectSection('skill-gaps')}>Review skills and resources <span aria-hidden="true">→</span></button>
         </article>
       </section>
 
@@ -277,7 +372,35 @@ function VerifiedCareerReadiness({ onNavigate, onEditProfile, active, focusGoalM
 
       <div className="career-footer-actions">
         <p>Assessment and prediction history are recorded by PLACE PRO. No skill-progress trend is inferred when historical snapshots are unavailable.</p>
-        <button type="button" className="dash-btn primary" onClick={() => onNavigate('performance')}>Review detailed performance</button>
+        <button type="button" className="dash-btn primary" onClick={() => selectSection('performance')}>Review detailed performance</button>
+      </div>
+      </div>
+
+      <div
+        id="career-panel-skill-gaps"
+        role="tabpanel"
+        aria-labelledby="career-tab-skill-gaps"
+        hidden={section !== 'skill-gaps'}
+      >
+        <SkillGapAnalysis embedded />
+      </div>
+
+      <div
+        id="career-panel-performance"
+        role="tabpanel"
+        aria-labelledby="career-tab-performance"
+        hidden={section !== 'performance'}
+      >
+        <PerformanceAnalysis embedded />
+      </div>
+
+      <div
+        id="career-panel-roadmap"
+        role="tabpanel"
+        aria-labelledby="career-tab-roadmap"
+        hidden={section !== 'roadmap'}
+      >
+        <LearningRoadmap view={view} roadmap={roadmap} onNavigate={onNavigate} onEditProfile={onEditProfile} onOpenSection={selectSection} />
       </div>
     </div>
   );

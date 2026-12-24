@@ -119,7 +119,7 @@ function TestResult({ result, skill, timeTaken, onRetake, onNavigate, retaking =
               <div className="salary-estimate">
                 <div className="prediction-percentage">{scoreValue}%</div>
                 <div className="prediction-probability-label">
-                  {level ?? "Assessment Result"}
+                  {level ? `${level} · Weighted Score` : "Weighted Assessment Score"}
                 </div>
               </div>
 
@@ -153,6 +153,11 @@ function TestResult({ result, skill, timeTaken, onRetake, onNavigate, retaking =
                 style={{ width: `${scoreValue}%` }}
               ></div>
             </div>
+
+            <p className="prediction-data-note">
+              Score is weighted by question difficulty (Easy: 1 pt, Medium: 2 pts, Hard: 3 pts),
+              so percentage reflects earned points rather than a raw correct/total ratio.
+            </p>
 
             {message && <p className="prediction-data-note">{message}</p>}
 

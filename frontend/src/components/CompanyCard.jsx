@@ -53,6 +53,9 @@ function CompanyCard({ company }) {
   const eligibilityTone = eligibility === 'ELIGIBLE' ? 'eligible'
     : eligibility === 'NOT_ELIGIBLE' ? 'not-eligible'
     : eligibility === 'INCOMPLETE' ? 'incomplete' : 'unknown';
+  const eligibilityLabel = eligibility === 'ELIGIBLE' ? 'Eligible'
+    : eligibility === 'NOT_ELIGIBLE' ? 'Not eligible'
+    : eligibility === 'INCOMPLETE' ? 'Incomplete' : 'Unknown';
 
   const recommendationScore = asFiniteNumber(item.recommendation_score);
   const skillMatchScore = asFiniteNumber(item.skill_match?.score);
@@ -107,7 +110,7 @@ function CompanyCard({ company }) {
         </div>
 
         <span className={`company-eligibility ${eligibilityTone}`}>
-          {eligibility || 'UNKNOWN'}
+          {eligibilityLabel}
         </span>
       </div>
 

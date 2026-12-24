@@ -225,7 +225,7 @@ def _process_resume_upload_full(filename: str, content: bytes, content_type=None
         raise CorruptedFileError(str(exc)) from exc
 
     raw_text = extraction["raw_text"]
-    profile, confidence, needs_verification = parse_resume(raw_text)
+    profile, confidence, needs_verification = parse_resume(raw_text, extra_urls=extraction.get("links"))
 
     preview = raw_text[:500]
 

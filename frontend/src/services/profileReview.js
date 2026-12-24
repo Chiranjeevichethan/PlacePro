@@ -88,13 +88,18 @@ export function resumeFieldValue(profile, path) {
 
 /** Display extraction separately from the preserved values proposed for saving. */
 export function resumeComparisonRows(current, extraction) {
-  return RESUME_IMPORT_PATHS.map((path) => ({ path,
-    currentValue: structuredClone(resumeFieldValue(current, path)),
-    extractedValue: structuredClone(resumeFieldValue(extraction, path)),
-  }));
+  return RESUME_IMPORT_PATHS.map((path) => {
+    const extractedValue = structuredClone(resumeFieldValue(extraction, path));
+    return {
+      path,
+      currentValue: structuredClone(resumeFieldValue(current, path)),
+      extractedValue,
+      eligible: hasExtractedValue(extractedValue),
+    };
+  });
 }
 
-const hasExtractedValue = (value) => {
+export const hasExtractedValue = (value) => {
   if (Array.isArray(value)) return value.some(hasExtractedValue);
   if (value && typeof value === 'object') return Object.values(value).some(hasExtractedValue);
   if (typeof value === 'number') return Number.isFinite(value);
@@ -103,8 +108,9 @@ const hasExtractedValue = (value) => {
 
 export function resumeSelectionState(rows, selected) {
   const eligiblePaths = rows.filter(row => hasExtractedValue(row.extractedValue)).map(row => row.path);
-  const selectedCount = new Set(selected.filter(path => rows.some(row => row.path === path))).size;
-  const allSelected = eligiblePaths.length > 0 && eligiblePaths.every(path => selected.includes(path));
+  const eligibleSet = new Set(eligiblePaths);
+  const selectedCount = new Set(selected.filter(path => eligibleSet.has(path))).size;
+  const allSelected = eligiblePaths.length > 0 && selectedCount === eligiblePaths.length;
   return { eligiblePaths, selectedCount, allSelected, indeterminate: selectedCount > 0 && !allSelected };
 }
 
@@ -129,8 +135,9 @@ export function mergeResumeSelection(current, extraction, selected = []) {
   const edits = {};
   for (const path of selected) {
     if (!RESUME_IMPORT_PATHS.includes(path)) throw new Error('Unsupported resume field.');
-    const emptyValue = path.startsWith('personal.') || path.startsWith('education.') ? null : [];
-    edits[path] = structuredClone(resumeFieldValue(extraction, path) ?? emptyValue);
+    const extracted = resumeFieldValue(extraction, path);
+    if (!hasExtractedValue(extracted)) continue;
+    edits[path] = structuredClone(extracted);
   }
   const payload = buildProfilePayload(current, {});
   payload.ml_inputs = structuredClone(current.ml_inputs ?? {});

@@ -44,8 +44,38 @@ class NoTextExtractionError(ExtractionError):
 # ------------------------------------------------------------
 
 
+def _collect_pdf_links(reader) -> list[str]:
+    """Extract unique HTTP(S) URI destinations from PDF link annotations."""
+    urls = []
+    seen = set()
+    for page in reader.pages:
+        try:
+            annots = page.get("/Annots") or []
+        except Exception:
+            annots = []
+        for annot in annots:
+            try:
+                obj = annot.get_object()
+                if obj.get("/Subtype") != "/Link":
+                    continue
+                action = obj.get("/A")
+                if not action:
+                    continue
+                action_obj = action.get_object()
+                uri = action_obj.get("/URI")
+                if uri is None:
+                    continue
+                text = str(uri).strip()
+                if text and text not in seen:
+                    seen.add(text)
+                    urls.append(text)
+            except Exception:
+                continue
+    return urls
+
+
 def extract_text_from_pdf(content: bytes) -> dict:
-    """Return {"raw_text", "page_count", "extraction_success"} for PDF bytes."""
+    """Return {"raw_text", "page_count", "extraction_success", "links"} for PDF bytes."""
     try:
         from pypdf import PdfReader
     except ImportError as exc:  # pragma: no cover
@@ -65,6 +95,7 @@ def extract_text_from_pdf(content: bytes) -> dict:
             page_texts.append(text)
         raw_text = "\n".join(page_texts)
         page_count = len(reader.pages)
+        links = _collect_pdf_links(reader)
     except ExtractionError:
         raise
     except Exception as exc:
@@ -82,6 +113,7 @@ def extract_text_from_pdf(content: bytes) -> dict:
         "raw_text": raw_text,
         "page_count": page_count,
         "extraction_success": True,
+        "links": links,
     }
 
 
@@ -112,6 +144,17 @@ def extract_text_from_docx(content: bytes) -> dict:
                                 yield from ordered_text(cell)
 
         parts = list(ordered_text(document))
+        links = []
+        seen_links = set()
+        try:
+            for rel in document.part.rels.values():
+                if "hyperlink" in getattr(rel, "reltype", "").lower():
+                    target = str(getattr(rel, "target_ref", "") or "").strip()
+                    if target and not target.lower().startswith("mailto:") and target not in seen_links:
+                        seen_links.add(target)
+                        links.append(target)
+        except Exception:
+            pass
     except Exception as exc:
         raise ExtractionError(
             f"Could not read the DOCX file (it may be corrupted): {exc}"
@@ -131,6 +174,7 @@ def extract_text_from_docx(content: bytes) -> dict:
         "raw_text": raw_text,
         "page_count": None,
         "extraction_success": True,
+        "links": links,
     }
 
 
@@ -161,18 +205,27 @@ SECTION_HEADINGS = {
         "work history", "experience", "experience and internships",
         "experience & internships", "work experience and internships",
     ],
-    "internships": ["internships", "internship", "intern", "internship experience"],
+    "internships": [
+        "internships", "internship", "intern", "internship experience",
+        "industrial training", "summer internship", "summer internships",
+    ],
     "projects": [
         "academic projects", "personal projects", "project experience",
+        "key projects", "major projects", "selected projects", "software projects",
         "projects", "project",
     ],
-    "certifications": ["certifications", "certificates", "credentials", "certification"],
+    "certifications": [
+        "licenses & certifications", "licenses and certifications",
+        "courses & certifications", "professional certifications",
+        "certifications", "certificates", "credentials", "certification",
+    ],
     # Later sections not extracted by PlacePro are still RECOGNIZED so
     # they bound the preceding section instead of bleeding into it
     # (e.g. hackathon lines becoming "certifications").
     "hackathons": [
         "hackathons and open source", "hackathons & open source",
-        "hackathons",
+        "hackathons & competitions", "hackathons and competitions",
+        "hackathons", "competitions",
     ],
     "open_source": [
         "open source contributions", "open-source contributions",
@@ -183,6 +236,8 @@ SECTION_HEADINGS = {
         "extracurriculars",
     ],
     "achievements": [
+        "awards and achievements", "awards & achievements",
+        "honors & awards", "honours & awards", "awards and honors",
         "achievements", "awards", "honors", "honours", "accomplishments",
         "achievement",
     ],
@@ -512,24 +567,67 @@ def _url_host(url: str) -> str:
     return m.group(1).lower() if m else ""
 
 
-def extract_links(text: str):
+_NON_PORTFOLIO_HOSTS = (
+    "coursera.org", "udemy.com", "edx.org", "nptel.ac.in", "credly.com",
+    "leetcode.com", "hackerrank.com", "codechef.com", "codeforces.com",
+    "kaggle.com", "pypi.org", "npmjs.com", "docs.python.org",
+    "youtube.com", "youtu.be", "medium.com",
+)
+
+
+_REAL_TLDS = {
+    "com", "org", "net", "io", "dev", "app", "me", "ai", "co", "in",
+    "edu", "gov", "tech", "site", "online", "xyz", "info", "pro", "uk", "us",
+}
+
+
+def _normalize_extracted_url(raw_url: str, require_explicit_tld: bool = False) -> str | None:
+    url = str(raw_url or "").strip().strip(".,;)>]\"'")
+    if not url or url.lower().startswith("mailto:"):
+        return None
+    has_scheme = bool(re.match(r"^https?://", url, re.IGNORECASE))
+    if not has_scheme:
+        if require_explicit_tld and not url.lower().startswith("www."):
+            host_only = _url_host(url)
+            tld = host_only.rsplit(".", 1)[-1].lower() if "." in host_only else ""
+            if tld not in _REAL_TLDS or url != url.lower():
+                return None
+        url = f"https://{url}"
+    return url
+
+
+def extract_links(text: str, extra_urls=None):
     """Return (linkedin, github, portfolio) - each None when not found."""
     linkedin = github = portfolio = None
+    candidates = []
+    seen = set()
+    # Explicit hyperlink annotations/relationships are authoritative; collect first.
+    for raw in extra_urls or ():
+        norm = _normalize_extracted_url(raw, require_explicit_tld=False)
+        if norm and norm not in seen:
+            seen.add(norm)
+            candidates.append(norm)
     for m in URL_RE.finditer(text):
-        # Skip matches that are part of an email address
         before = text[max(0, m.start() - 1):m.start()]
         after = text[m.end():m.end() + 1]
         if before == "@" or after == "@":
             continue
-        url = m.group(0).strip(".,;")
+        norm = _normalize_extracted_url(m.group(0), require_explicit_tld=True)
+        if norm and norm not in seen:
+            seen.add(norm)
+            candidates.append(norm)
+
+    for url in candidates:
         host = _url_host(url)
         if not host:
             continue
-        if "linkedin.com" in host and linkedin is None:
-            linkedin = url
-        elif "github.com" in host and github is None:
-            github = url
-        elif linkedin is None and github is None and portfolio is None:
+        if "linkedin.com" in host:
+            if linkedin is None:
+                linkedin = url
+        elif host == "github.com" or host.endswith(".github.com"):
+            if github is None:
+                github = url
+        elif portfolio is None and not any(host == h or host.endswith(f".{h}") for h in _NON_PORTFOLIO_HOSTS):
             portfolio = url
     return linkedin, github, portfolio
 
@@ -724,6 +822,21 @@ def _extract_dated_entries(section_lines):
             if current is not None:
                 if current['duration'] is None and (ENTRY_DATE_RANGE_RE.fullmatch(stripped) or _date_year(stripped)):
                     current['duration'] = stripped
+                elif (
+                    current['company'] is None
+                    and not is_body
+                    and len(stripped) <= 60
+                    and not re.match(r"^(technologies?|skills?|tools?)\s*:", stripped, re.IGNORECASE)
+                    and not re.match(r"^\s*(?:[\x7f\uf0b7\u0095•\-–—*]|\d+[.)]\s)", line)
+                ):
+                    date_sub = ENTRY_DATE_RANGE_RE.search(stripped)
+                    if date_sub and current['duration'] is None:
+                        current['duration'] = date_sub.group(0)
+                        stripped_co = (stripped[:date_sub.start()] + " " + stripped[date_sub.end():]).strip(" ·|-–—")
+                    else:
+                        stripped_co = stripped.strip(" ·|-–—")
+                    if stripped_co:
+                        current['company'] = stripped_co
                 current["body"].append(stripped)
 
     if current is not None:
@@ -774,9 +887,19 @@ def _extract_projects(section_text: str) -> list:
             if len(m) < 2 or not _looks_like_project_title(m[0]):
                 m = None
 
+        is_continuation = (
+            not is_bullet
+            and current is not None
+            and bool(current["descriptions"])
+            and (
+                not re.search(r'[.!?:]$', current["descriptions"][-1])
+                or (body and body[0].islower())
+            )
+        )
+
         # Short titles may precede description bullets, not only a tech line.
         is_plain_title = False
-        if not is_tech_line and _looks_like_project_title(body):
+        if not is_tech_line and not is_continuation and not (body and body[0].islower()) and _looks_like_project_title(body):
             # Heuristic: reasonable title length, doesn't look like a section header
             if 3 <= len(stripped) <= 80 and not re.match(
                 r"^(projects?|certifications?|achievements?|education|skills?|experience|internships?)\s*:?$",
@@ -807,7 +930,14 @@ def _extract_projects(section_text: str) -> list:
                 current["body"].append(body)
                 if not is_tech_line and re.search(r'[A-Za-z]', body) and not re.match(
                         r'^(?:projects?_count|total|count)\b', body, re.IGNORECASE):
-                    current["descriptions"].append(body)
+                    if (
+                        not is_bullet
+                        and current["descriptions"]
+                        and not re.search(r'[.!?:]$', current["descriptions"][-1])
+                    ):
+                        current["descriptions"][-1] = f'{current["descriptions"][-1]} {body}'
+                    else:
+                        current["descriptions"].append(body)
             # Unattributed bullets never manufacture unnamed project records.
 
     if current is not None:
@@ -1059,7 +1189,7 @@ def _activity_lines(section_text):
 # ------------------------------------------------------------
 
 
-def parse_resume(raw_text: str):
+def parse_resume(raw_text: str, extra_urls=None):
     """Parse raw resume text into (profile_dict, confidence_dict, needs_verification).
 
     profile_dict matches schemas_resume.ExtractedProfile.
@@ -1078,7 +1208,7 @@ def parse_resume(raw_text: str):
     email = extract_email(raw_text)
     phone = extract_phone(header_lines)
     location = extract_location(header_lines)
-    linkedin, github, portfolio = extract_links(raw_text)
+    linkedin, github, portfolio = extract_links(raw_text, extra_urls=extra_urls)
 
     # --- Education -------------------------------------------------
     edu_text = _section_text(lines, sections["education"]) if "education" in sections else '\n'.join(

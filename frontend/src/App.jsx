@@ -7,13 +7,10 @@ import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import CareerReadiness from "./pages/CareerReadiness";
 import Prediction from "./pages/Prediction";
-import ExperimentalV1Prediction from "./pages/ExperimentalV1Prediction";
 import SalaryPrediction from "./pages/SalaryPrediction";
 import CompanyRecommendations from "./pages/CompanyRecommendations";
-import SkillGapAnalysis from "./pages/SkillGapAnalysis";
 import MockTests from "./pages/MockTests";
 import StudentProfile from "./pages/StudentProfile";
-import PerformanceAnalysis from "./pages/PerformanceAnalysis";
 import About from "./pages/About";
 import NotificationCenter from "./pages/NotificationCenter.jsx";
 import StudentResumeBuilder from "./pages/StudentResumeBuilder.jsx";
@@ -31,11 +28,11 @@ import { isSyntheticDemo } from './services/studentJourney';
 import { resumeDiagnosticInstance, traceResume } from './services/resumeDiagnostics.js';
 import { focusMainContent } from './services/skipToContent.js';
 import { fetchUnreadNotificationCount } from './services/goalsApi.js';
-import { APP_ROUTES, appHrefForPage, appPageFromPath, appTitleForPage } from './services/appRoutes.js';
+import { APP_ROUTES, LEGACY_PAGE_REDIRECTS, appHrefForPage, appTitleForPage, resolveAppRoute } from './services/appRoutes.js';
 import "./App.css";
 
 function AppContent() {
-  const [currentPage, setCurrentPage] = useState(() => appPageFromPath(window.location.pathname) || "dashboard");
+  const [currentPage, setCurrentPage] = useState(() => resolveAppRoute(window.location.pathname).page);
   const currentPageRef = useRef(currentPage);
   const assessmentStateRef = useRef({ active: false, dialogAvailable: false });
   const [showRouteLeaveConfirmation, setShowRouteLeaveConfirmation] = useState(false);
@@ -45,13 +42,15 @@ function AppContent() {
   const [resumeBuilderVisited, setResumeBuilderVisited] = useState(false);
   const [careerReadinessVisited, setCareerReadinessVisited] = useState(false);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notificationTarget, setNotificationTarget] = useState(null);
 
   /* The ONE canonical student profile (loaded from the backend by the
      provider). Every page reads it through context; nothing keeps a second
      copy of the student's name/values. */
   const { profile, profileKey, profileId, rawProfile, error: profileError,
-    completion, loading: profileLoading, resumeDraft, setPendingResumeDraft, clearPendingResumeDraft, refetch } = useStudentProfileContext();
+    completion, profileCompleteness, loading: profileLoading, resumeDraft, setPendingResumeDraft, clearPendingResumeDraft, refetch } = useStudentProfileContext();
   useEffect(() => {
     if (!profileId) return undefined;
     let active = true;
@@ -114,9 +113,13 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    const path = appHrefForPage(currentPage);
-    if (`${window.location.pathname}${window.location.hash}` !== path) {
-      window.history.replaceState({ placeProPage: currentPage }, "", path);
+    const { page, redirectTo } = resolveAppRoute(
+      window.location.pathname,
+      window.location.search,
+      window.location.hash,
+    );
+    if (redirectTo) {
+      window.history.replaceState({ placeProPage: page }, "", redirectTo);
     }
     document.title = `${appTitleForPage(currentPage)} | PLACE PRO`;
     document.getElementById("main-content")?.focus({ preventScroll: true });
@@ -131,10 +134,13 @@ function AppContent() {
 
   useEffect(() => {
     const onPopState = () => {
-      const page = appPageFromPath(window.location.pathname);
-      if (!page) {
-        commitNavigation("dashboard", "replace");
-        return;
+      const { page, redirectTo } = resolveAppRoute(
+        window.location.pathname,
+        window.location.search,
+        window.location.hash,
+      );
+      if (redirectTo) {
+        window.history.replaceState({ placeProPage: page }, "", redirectTo);
       }
       if (page === currentPageRef.current) return;
       if (currentPageRef.current === "mocktests" && assessmentStateRef.current.active && page !== "mocktests") {
@@ -183,19 +189,22 @@ function AppContent() {
   /* Sidebar navigation: leave the profile page -> close both modals so a
      stale open state can't re-open them when the page is revisited. */
   const handleNavigate = (page, afterNavigate) => {
-    if (!APP_ROUTES[page]) return false;
-    if (page === currentPageRef.current) {
+    const targetPage = LEGACY_PAGE_REDIRECTS[page] ?? page;
+    if (!APP_ROUTES[targetPage]) return false;
+    if (targetPage === currentPageRef.current) {
       afterNavigate?.();
       return true;
     }
-    if (currentPageRef.current === "mocktests" && assessmentStateRef.current.active && page !== "mocktests") {
-      pendingNavigationRef.current = { page, historyMode: "push", afterNavigate };
+    if (currentPageRef.current === "mocktests" && assessmentStateRef.current.active && targetPage !== "mocktests") {
+      pendingNavigationRef.current = { page: targetPage, historyMode: "push", afterNavigate };
       requestAssessmentLeaveConfirmation();
       return false;
     }
-    traceResume('navigation', { source: 'AppContent.handleNavigate', page: currentPage, nextPage: page,
-      previous: resumeProfileOpen, next: page === 'profile' ? resumeProfileOpen : false });
-    commitNavigation(page);
+    traceResume('navigation', { source: 'AppContent.handleNavigate', page: currentPage, nextPage: targetPage,
+      previous: resumeProfileOpen, next: targetPage === 'profile' ? resumeProfileOpen : false });
+    setNotificationsOpen(false);
+    setMobileNavOpen(false);
+    commitNavigation(targetPage);
     afterNavigate?.();
     return true;
   };
@@ -252,13 +261,51 @@ function AppContent() {
         logoutBusy={logoutBusy}
         onNewProfile={() => setNewProfileOpen(true)}
         unreadNotificationCount={unreadNotificationCount}
+        notificationsOpen={notificationsOpen}
+        onToggleNotifications={() => setNotificationsOpen((open) => !open)}
+        mobileNavOpen={mobileNavOpen}
+        onToggleMobileNav={() => setMobileNavOpen((open) => !open)}
       />
 
+      {notificationsOpen && (
+        <div className="navbar-notifications-popover" role="dialog" aria-label="Notifications">
+          <div className="navbar-notifications-popover-header">
+            <strong>Notifications</strong>
+            <button
+              type="button"
+              className="navbar-notifications-close"
+              aria-label="Close notifications"
+              onClick={() => setNotificationsOpen(false)}
+            >
+              ×
+            </button>
+          </div>
+          <NotificationCenter
+            onUnreadCountChange={setUnreadNotificationCount}
+            onOpenGoal={(notification) => {
+              setNotificationsOpen(false);
+              setNotificationTarget({ goalId: notification.goal_id, milestoneId: notification.milestone_id });
+              handleNavigate('goals');
+            }}
+          />
+        </div>
+      )}
+
       <div className="app-body">
+        {mobileNavOpen && (
+          <div
+            className="sidebar-backdrop"
+            aria-hidden="true"
+            onClick={() => setMobileNavOpen(false)}
+          />
+        )}
         {/* Left sidebar */}
         <Sidebar
           currentPage={currentPage}
           setCurrentPage={handleNavigate}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
+          completionPercentage={profileCompleteness?.percentage ?? null}
         />
 
         {/* Main page content */}
@@ -299,18 +346,12 @@ function AppContent() {
             />
           )}
 
-          {currentPage === "experimental-v1" && <ExperimentalV1Prediction />}
-
           {currentPage === "salary" && (
             <SalaryPrediction />
           )}
 
           {currentPage === "companies" && (
             <CompanyRecommendations />
-          )}
-
-          {currentPage === "skillgap" && (
-            <SkillGapAnalysis />
           )}
 
           {/* Keep the active assessment/deadline alive while viewing another page. */}
@@ -336,25 +377,12 @@ function AppContent() {
                 traceResume('close.callback', { source: 'AppContent.onCloseResume', previous: resumeProfileOpen, next: false });
                 setResumeProfileOpen(false);
               }}
+              onOpenResumeBuilder={() => handleNavigate("resume")}
             />
-          )}
-
-          {currentPage === "performance" && (
-            <PerformanceAnalysis />
           )}
 
           {currentPage === "about" && (
             <About />
-          )}
-
-          {currentPage === "notifications" && (
-            <NotificationCenter
-              onUnreadCountChange={setUnreadNotificationCount}
-              onOpenGoal={(notification) => {
-                setNotificationTarget({ goalId: notification.goal_id, milestoneId: notification.milestone_id });
-                handleNavigate('goals');
-              }}
-            />
           )}
 
           {(currentPage === "resume" || resumeBuilderVisited) && (
@@ -390,22 +418,32 @@ function ProfileWorkspace() {
 
 function SessionApp() {
   const session = useAuth();
+  const collegeDemo = import.meta.env?.VITE_DEMO_MODE === 'college-demo';
   useEffect(() => {
     if (session.status === 'authenticated') return;
     document.title = session.status === 'unavailable' ? 'PlacePro unavailable | PLACE PRO'
-      : session.status === 'restoring' ? 'Restoring session | PLACE PRO' : 'Sign in | PLACE PRO';
-  }, [session.status]);
+      : session.status === 'restoring'
+        ? (collegeDemo ? 'Starting PlacePro… | PLACE PRO' : 'Restoring session | PLACE PRO')
+        : (collegeDemo ? 'PlacePro unavailable | PLACE PRO' : 'Sign in | PLACE PRO');
+  }, [session.status, collegeDemo]);
   useEffect(() => {
     authSession.restore();
     const onFocus = () => authSession.restore({ background: true });
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, []);
-  if (session.status === 'restoring') return <div className="session-state" role="status">Restoring your PlacePro session…</div>;
-  if (session.status === 'unavailable') return <div className="session-state">
-    <h1>PlacePro is unavailable</h1><p role="alert">{session.error}</p>
-    <button type="button" className="dash-btn primary" onClick={() => authSession.restore()}>Retry connection</button>
-  </div>;
+  if (session.status === 'restoring') {
+    return <div className="session-state" role="status">
+      {collegeDemo ? 'Starting your PlacePro workspace…' : 'Restoring your PlacePro session…'}
+    </div>;
+  }
+  if (session.status === 'unavailable' || (collegeDemo && session.status !== 'authenticated')) {
+    return <div className="session-state">
+      <h1>PlacePro is unavailable</h1>
+      <p role="alert">{session.error || 'Unable to establish the College Demo session. Check the server connection and try again.'}</p>
+      <button type="button" className="dash-btn primary" onClick={() => authSession.restore()}>Retry connection</button>
+    </div>;
+  }
   if (session.status !== 'authenticated') return <Login notice={session.error} />;
   return <StudentProfileProvider key={session.account.account_id + ':' + session.epoch} accountId={session.account.account_id}>
     <ProfileWorkspace />
@@ -414,8 +452,13 @@ function SessionApp() {
 
 function App() {
   useEffect(() => {
-    if (!appPageFromPath(window.location.pathname)) {
-      window.history.replaceState({}, "", appHrefForPage("dashboard"));
+    const { redirectTo } = resolveAppRoute(
+      window.location.pathname,
+      window.location.search,
+      window.location.hash,
+    );
+    if (redirectTo) {
+      window.history.replaceState({}, "", redirectTo);
     }
   }, []);
   return <>

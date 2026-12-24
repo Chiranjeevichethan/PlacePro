@@ -385,11 +385,13 @@ function ResumeUploadModal({
                 Unchecked fields keep your current values, including your name and email.
                 Selecting a list replaces that list; review its entries below.
                 Changing a selection resets any correction for that field.</p>
-              {comparisonRows.map(({ path, currentValue, extractedValue }) => <div className="resume-import-option" key={path}>
-                <label><input type="checkbox" checked={selectedFields.includes(path)} disabled={verifying}
+              {comparisonRows.map(({ path, currentValue, extractedValue, eligible }) => <div className={`resume-import-option${eligible ? '' : ' is-unavailable'}`} key={path}>
+                <label><input type="checkbox" checked={eligible && selectedFields.includes(path)} disabled={verifying || !eligible}
                   onChange={(event) => {
+                    if (!eligible) return;
                     changeSelection(event.target.checked ? [...selectedFields, path] : selectedFields.filter((item) => item !== path));
                   }} /> Use resume: {path.replaceAll('.', ' ').replaceAll('_', ' ')}</label>
+                {!eligible && <span className="resume-option-unavailable">No usable value extracted — current profile kept</span>}
                 <div style={{ whiteSpace: 'pre-wrap' }}>Current profile: {formatResumeFieldValue(currentValue)}</div>
                 <div style={{ whiteSpace: 'pre-wrap' }}>Extracted from uploaded file: {formatResumeFieldValue(extractedValue)}</div>
               </div>)}
