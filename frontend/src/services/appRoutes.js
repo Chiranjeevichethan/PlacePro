@@ -1,18 +1,29 @@
 export const APP_ROUTES = Object.freeze({
   dashboard: { path: "/dashboard", title: "Dashboard" },
-  readiness: { path: "/career-readiness", title: "Career Readiness" },
-  goals: { path: "/goals", title: "Goals and Milestones" },
-  notifications: { path: "/notifications", title: "Notifications" },
-  resume: { path: "/resume-builder", title: "Resume Builder" },
-  prediction: { path: "/placement-prediction", title: "Placement Prediction" },
-  "experimental-v1": { path: "/experimental-v1-prediction", title: "Experimental V1 Prediction" },
-  salary: { path: "/salary-prediction", title: "Salary Prediction" },
-  companies: { path: "/company-recommendations", title: "Company Recommendations" },
-  skillgap: { path: "/skill-gap-analysis", title: "Skill Gap Analysis" },
-  mocktests: { path: "/mock-tests", title: "Mock Tests" },
   profile: { path: "/student-profile", title: "Student Profile" },
-  performance: { path: "/performance-analysis", title: "Performance Analysis" },
+  prediction: { path: "/placement-prediction", title: "Placement Prediction" },
+  salary: { path: "/salary-prediction", title: "Salary Prediction" },
+  readiness: { path: "/career-readiness", title: "Career Readiness" },
+  mocktests: { path: "/mock-tests", title: "Mock Tests" },
+  companies: { path: "/company-recommendations", title: "Company Matches" },
+  resume: { path: "/resume-builder", title: "Resume Builder" },
   about: { path: "/about", title: "About" },
+});
+
+export const LEGACY_ROUTE_REDIRECTS = Object.freeze({
+  "/goals": "readiness",
+  "/skill-gap-analysis": "readiness",
+  "/performance-analysis": "readiness",
+  "/experimental-v1-prediction": "prediction",
+  "/notifications": "dashboard",
+});
+
+export const LEGACY_PAGE_REDIRECTS = Object.freeze({
+  goals: "readiness",
+  skillgap: "readiness",
+  performance: "readiness",
+  "experimental-v1": "prediction",
+  notifications: "dashboard",
 });
 
 const PAGE_BY_PATH = new Map([
@@ -21,9 +32,26 @@ const PAGE_BY_PATH = new Map([
   ...Object.entries(APP_ROUTES).map(([page, route]) => [route.path, page]),
 ]);
 
+function normalizePathname(pathname) {
+  return String(pathname || "/").replace(/\/+$/, "") || "/";
+}
+
 export function appPageFromPath(pathname) {
-  const normalized = pathname.replace(/\/+$/, "") || "/";
-  return PAGE_BY_PATH.get(normalized) ?? null;
+  return PAGE_BY_PATH.get(normalizePathname(pathname)) ?? null;
+}
+
+export function resolveAppRoute(pathname, search = "", hash = "") {
+  const normalized = normalizePathname(pathname);
+  const direct = PAGE_BY_PATH.get(normalized);
+  if (direct) {
+    return { page: direct, redirectTo: null };
+  }
+  if (Object.hasOwn(LEGACY_ROUTE_REDIRECTS, normalized)) {
+    const page = LEGACY_ROUTE_REDIRECTS[normalized];
+    const nextHash = normalized === "/goals" && hash === "#goal-management" ? "" : (hash || "");
+    return { page, redirectTo: `${appPathForPage(page)}${search || ""}${nextHash}` };
+  }
+  return { page: "dashboard", redirectTo: appPathForPage("dashboard") };
 }
 
 export function appPathForPage(page) {
@@ -31,7 +59,7 @@ export function appPathForPage(page) {
 }
 
 export function appHrefForPage(page) {
-  return page === "goals" ? `${appPathForPage(page)}#goal-management` : appPathForPage(page);
+  return appPathForPage(page);
 }
 
 export function appTitleForPage(page) {

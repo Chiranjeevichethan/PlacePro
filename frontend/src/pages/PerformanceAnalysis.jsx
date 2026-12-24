@@ -33,6 +33,26 @@ const formatDate = (timestamp) => {
       });
 };
 
+const formatChartDateParts = (timestamp) => {
+  if (typeof timestamp !== "string" || timestamp.length === 0) {
+    return { dateLabel: "", timeLabel: "" };
+  }
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return { dateLabel: "", timeLabel: "" };
+  }
+  return {
+    dateLabel: date.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+    }),
+    timeLabel: date.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    }),
+  };
+};
+
 const asArray = (value) => (Array.isArray(value) ? value : []);
 
 /* Backend breakdown component keys -> readable labels. Only these six
@@ -48,14 +68,16 @@ const BREAKDOWN_LABELS = {
 
 /* ------------------------------------------------------------------ */
 /* Charts: real history only. 0 points -> empty state, 1 point ->      */
-/* single real dot, multiple -> real line. No points are fabricated.   */
+/* centered single observation, multiple -> real line. No points       */
+/* are fabricated.                                                     */
 /* ------------------------------------------------------------------ */
 
 function HistoryChart({ points, ariaLabel, unit = "%" }) {
-  const width = 340;
-  const height = 150;
-  const padX = 26;
-  const padY = 18;
+  const width = 560;
+  const height = 168;
+  const padX = 58;
+  const padTop = 26;
+  const padBottom = 36;
 
   if (points.length === 0) {
     return null;
@@ -64,11 +86,14 @@ function HistoryChart({ points, ariaLabel, unit = "%" }) {
   const values = points.map((p) => p.value);
   const minV = Math.min(...values) - 5;
   const maxV = Math.max(...values) + 5;
+  const span = Math.max(maxV - minV, 1);
 
   const x = (i) =>
-    padX + (i * (width - padX * 2)) / Math.max(points.length - 1, 1);
+    points.length === 1
+      ? width / 2
+      : padX + (i * (width - padX * 2)) / (points.length - 1);
   const y = (v) =>
-    height - padY - ((v - minV) / (maxV - minV)) * (height - padY * 2);
+    height - padBottom - ((v - minV) / span) * (height - padTop - padBottom);
 
   const linePoints = points.map((p, i) => `${x(i)},${y(p.value)}`).join(" ");
 
@@ -87,24 +112,24 @@ function HistoryChart({ points, ariaLabel, unit = "%" }) {
       >
         <defs>
           <linearGradient id="analysisTrendArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#2563eb" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#7c3aed" stopOpacity="0" />
+            <stop offset="0%" stopColor="#2563eb" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#2563eb" stopOpacity="0" />
           </linearGradient>
         </defs>
 
         <line
           x1={padX}
-          y1={height - padY}
+          y1={height - padBottom}
           x2={width - padX}
-          y2={height - padY}
+          y2={height - padBottom}
           className="chart-grid-line"
         />
 
         {points.length > 1 && (
           <>
             <polygon
-              points={`${padX},${height - padY} ${linePoints} ${width - padX},${
-                height - padY
+              points={`${padX},${height - padBottom} ${linePoints} ${width - padX},${
+                height - padBottom
               }`}
               fill="url(#analysisTrendArea)"
             />
@@ -112,23 +137,43 @@ function HistoryChart({ points, ariaLabel, unit = "%" }) {
           </>
         )}
 
-        {points.map((point, i) => (
-          <g key={`${point.label}-${i}`}>
-            <circle cx={x(i)} cy={y(point.value)} r="4" className="chart-dot" />
-            <text x={x(i)} y={height - 5} textAnchor="middle" className="chart-label">
-              {point.label}
-            </text>
-            <text
-              x={x(i)}
-              y={y(point.value) - 9}
-              textAnchor="middle"
-              className="chart-value"
-            >
-              {point.value}
-              {unit}
-            </text>
-          </g>
-        ))}
+        {points.map((point, i) => {
+          const cx = x(i);
+          const cy = y(point.value);
+          return (
+            <g key={`${point.label}-${i}`}>
+              <circle cx={cx} cy={cy} r="4.5" className="chart-dot" />
+              <text
+                x={cx}
+                y={cy - 10}
+                textAnchor="middle"
+                className="chart-value"
+              >
+                {point.value}
+                {unit}
+              </text>
+              <text
+                x={cx}
+                y={height - 18}
+                textAnchor="middle"
+                className="chart-label"
+              >
+                {point.dateLabel ? (
+                  <>
+                    <tspan x={cx} dy="0">{point.dateLabel}</tspan>
+                    {point.timeLabel && (
+                      <tspan x={cx} dy="12" className="chart-sublabel">
+                        {point.timeLabel}
+                      </tspan>
+                    )}
+                  </>
+                ) : (
+                  point.label
+                )}
+              </text>
+            </g>
+          );
+        })}
       </svg>
     </div>
   );
@@ -165,7 +210,7 @@ function ErrorState({ message, onRetry }) {
 
 /* ------------------------------------------------------------------ */
 
-function PerformanceAnalysis() {
+function PerformanceAnalysis({ embedded = false }) {
   const { profile } = useStudentProfileContext();
   const { data, error, loading, refetch: handleRetry } = useProfileResource(fetchPerformance);
 
@@ -176,14 +221,16 @@ function PerformanceAnalysis() {
 
   if (loading) {
     return (
-      <div className="analysis-page">
-        <div className="page-header">
-          <h1>Performance Analysis</h1>
-          <p>
-            A breakdown of your placement readiness, predictions, and
-            assessment performance from the backend.
-          </p>
-        </div>
+      <div className={embedded ? "analysis-embedded" : "analysis-page"}>
+        {!embedded && (
+          <div className="page-header">
+            <h1>Performance Analysis</h1>
+            <p>
+              A breakdown of your placement readiness, predictions, and
+              assessment performance from the backend.
+            </p>
+          </div>
+        )}
         <LoadingState />
       </div>
     );
@@ -191,14 +238,16 @@ function PerformanceAnalysis() {
 
   if (error) {
     return (
-      <div className="analysis-page">
-        <div className="page-header">
-          <h1>Performance Analysis</h1>
-          <p>
-            A breakdown of your placement readiness, predictions, and
-            assessment performance from the backend.
-          </p>
-        </div>
+      <div className={embedded ? "analysis-embedded" : "analysis-page"}>
+        {!embedded && (
+          <div className="page-header">
+            <h1>Performance Analysis</h1>
+            <p>
+              A breakdown of your placement readiness, predictions, and
+              assessment performance from the backend.
+            </p>
+          </div>
+        )}
         <ErrorState message={error} onRetry={handleRetry} />
       </div>
     );
@@ -240,10 +289,14 @@ function PerformanceAnalysis() {
       : null;
 
   const predictionPoints = predictionHistory
-    .map((entry) => ({
-      value: probToPercent(entry?.placement_probability),
-      label: formatDate(entry?.timestamp),
-    }))
+    .map((entry) => {
+      const parts = formatChartDateParts(entry?.timestamp);
+      return {
+        value: probToPercent(entry?.placement_probability),
+        label: formatDate(entry?.timestamp),
+        ...parts,
+      };
+    })
     .filter((point) => point.value !== null)
     .slice(-6);
 
@@ -257,10 +310,14 @@ function PerformanceAnalysis() {
   const latestAssessmentTimestamp = formatDate(assessmentSummary.latest_timestamp);
 
   const assessmentPoints = assessmentHistory
-    .map((entry) => ({
-      value: pctValue(entry?.score),
-      label: formatDate(entry?.timestamp),
-    }))
+    .map((entry) => {
+      const parts = formatChartDateParts(entry?.timestamp);
+      return {
+        value: pctValue(entry?.score),
+        label: formatDate(entry?.timestamp),
+        ...parts,
+      };
+    })
     .filter((point) => point.value !== null)
     .slice(-6);
 
@@ -333,14 +390,16 @@ function PerformanceAnalysis() {
   ].filter((card) => card.value !== null);
 
   return (
-    <div className="analysis-page">
-      <div className="page-header">
-        <h1>Performance Analysis</h1>
-        <p>
-          A breakdown of your placement readiness, predictions, and assessment
-          performance from the backend.
-        </p>
-      </div>
+    <div className={embedded ? "analysis-embedded" : "analysis-page"}>
+      {!embedded && (
+        <div className="page-header">
+          <h1>Performance Analysis</h1>
+          <p>
+            A breakdown of your placement readiness, predictions, and assessment
+            performance from the backend.
+          </p>
+        </div>
+      )}
 
       <div className="analysis-summary">
         <div className="analysis-overall">

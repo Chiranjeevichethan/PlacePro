@@ -239,6 +239,11 @@ function SalaryPrediction() {
           {form.collegeTier ? `College tier from your profile: ${form.collegeTier}.`
             : 'College tier is missing; this estimate uses the backend default.'}
         </p>
+        {profile?.branch && form?.branch && profile.branch !== form.branch && (
+          <p className="form-description" role="note">
+            Model compatibility: your Student Profile branch ({profile.branchDisplay || profile.branch}) is mapped to {form.branch} for estimation; your saved profile keeps your original branch.
+          </p>
+        )}
 
         {loading ? <p>Loading student profile...</p> : profileError ? (
           <p className="error-banner" role="alert">{profileError}</p>
@@ -254,18 +259,31 @@ function SalaryPrediction() {
             </div>
           )}
 
-          <button
-            type="submit"
-            className="predict-button"
-            disabled={isEstimating}
-          >
-            {isEstimating && (
-              <span className="button-spinner" aria-hidden="true"></span>
-            )}
-            <span>
-              {isEstimating ? "ESTIMATING..." : "ESTIMATE SALARY"}
-            </span>
-          </button>
+          <div className="salary-form-actions">
+            <button
+              type="button"
+              className="dash-btn secondary"
+              disabled={isEstimating}
+              onClick={() => {
+                setForm({ ...EMPTY_FORM, ...profilePrefill });
+                setErrors({});
+              }}
+            >
+              Reset to profile
+            </button>
+            <button
+              type="submit"
+              className="predict-button"
+              disabled={isEstimating}
+            >
+              {isEstimating && (
+                <span className="button-spinner" aria-hidden="true"></span>
+              )}
+              <span>
+                {isEstimating ? "Estimating..." : "Estimate salary"}
+              </span>
+            </button>
+          </div>
         </form>}
       </div>
 
@@ -296,7 +314,7 @@ function SalaryPrediction() {
       <ModelExplanation kind="salary" />
       {/* RESULT CARD */}
       {result && !isEstimating && !loading && !profileError && (
-        <div className="prediction-result salary-result">
+        <div className="prediction-result salary-result meridian-ink-result">
           <h2>Estimated Salary</h2>
 
           <div className="result-body">

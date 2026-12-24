@@ -8,19 +8,14 @@ const SEARCH_PAGES = [
     keywords: "home overview analytics kpi statistics",
   },
   {
-    page: "readiness",
-    label: "Career Readiness",
-    keywords: "career prepare improvement plan profile completeness skills assessment",
-  },
-  {
-    page: "goals",
-    label: "Goals & Milestones",
-    keywords: "goal goals milestone deadline target",
+    page: "profile",
+    label: "Student Profile",
+    keywords: "profile student edit details resume analysis upload",
   },
   {
     page: "prediction",
     label: "Placement Prediction",
-    keywords: "predict placement ai model form",
+    keywords: "predict placement ai model form experimental v1",
   },
   {
     page: "salary",
@@ -28,14 +23,9 @@ const SEARCH_PAGES = [
     keywords: "salary prediction estimate lpa pay package ctc",
   },
   {
-    page: "companies",
-    label: "Company Recommendations",
-    keywords: "company companies recommendations match jobs roles",
-  },
-  {
-    page: "skillgap",
-    label: "Skill Gap Analysis",
-    keywords: "skill gap analysis learning resources target role",
+    page: "readiness",
+    label: "Career Readiness",
+    keywords: "career prepare improvement plan profile completeness skills assessment skill gap learning resources performance analysis",
   },
   {
     page: "mocktests",
@@ -43,19 +33,14 @@ const SEARCH_PAGES = [
     keywords: "mock test quiz practice questions python sql dbms networks operating systems aptitude",
   },
   {
-    page: "profile",
-    label: "Student Profile",
-    keywords: "profile student edit details",
+    page: "companies",
+    label: "Company Matches",
+    keywords: "company companies recommendations match eligibility jobs roles",
   },
   {
     page: "resume",
     label: "Resume Builder",
     keywords: "resume cv create edit export pdf portfolio",
-  },
-  {
-    page: "performance",
-    label: "Performance Analysis",
-    keywords: "performance analysis scores strengths",
   },
   {
     page: "about",

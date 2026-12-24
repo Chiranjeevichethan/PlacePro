@@ -100,13 +100,16 @@ test('PDF API rejects a non-PDF success response and preserves server errors', a
 test('editor wires two templates, live preview, section controls, save/export, and completeness guidance', async () => {
   const page = await readFile(new URL('../src/pages/StudentResumeBuilder.jsx', import.meta.url), 'utf8');
   const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  const sidebar = await readFile(new URL('../src/components/Sidebar.jsx', import.meta.url), 'utf8');
   assert.match(page, /value="classic"/);
   assert.match(page, /value="modern"/);
   assert.match(page, /aria-label={`Move \$\{SECTION_LABEL\[section\]\} up`}/);
   assert.match(page, /aria-label={`Move \$\{SECTION_LABEL\[section\]\} down`}/);
   assert.match(page, /setDocument\(\(current\) => mergeProfileImport/);
-  assert.match(page, /<ResumePreview document=\{document\}/);
+  assert.match(page, /<ResumePreview document=\{document\} paperRef=\{setPaperElement\}/);
+  assert.match(page, /resume-preview-skills-grouped/);
+  assert.match(page, /resume-preview-bullets/);
+  assert.match(page, /Est\. fits on 1 page/);
+  assert.match(page, /Est\. exceeds 1 page — PDF may span 2\+ pages/);
   assert.match(page, /resumeCompleteness\(document\)/);
   assert.match(page, /const update = \(callback\) => \{\s*setNotice\(''\);\s*setDocument/,
     'Any edit must clear a previous save-success notice.');
@@ -115,5 +118,4 @@ test('editor wires two templates, live preview, section controls, save/export, a
   assert.match(app, /<StudentResumeBuilder key=\{profileId\} \/>/);
   assert.match(page, /window\.addEventListener\('beforeunload', warnBeforeUnload\)/);
   assert.doesNotMatch(page, /localStorage|sessionStorage/);
-  assert.match(sidebar, /page: "resume", label: "Resume Builder"/);
 });

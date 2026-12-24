@@ -218,58 +218,317 @@ def _wrap(value, max_width, size):
     return lines or ['']
 
 
+def _description_bullets(text):
+    if not _nonempty(text):
+        return []
+    lines = []
+    for raw in str(text).splitlines():
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        has_bullet = stripped[0] in ('-', '*', '•', '–', '—')
+        cleaned = stripped.lstrip('-*•–— \t').strip()
+        flat = _flatten(cleaned)
+        if not flat:
+            continue
+        if not has_bullet and lines and lines[-1][-1] not in ('.', '!', '?', ':'):
+            lines[-1] = f'{lines[-1]} {flat}'
+        else:
+            lines.append(flat)
+    deduped, seen = [], set()
+    for line in lines:
+        key = line.casefold()
+        if key not in seen:
+            seen.add(key)
+            deduped.append(line)
+    return deduped
+
+
+def _unique_comma_items(text):
+    items, seen = [], set()
+    for part in str(text or '').split(','):
+        flat = _flatten(part)
+        if not flat:
+            continue
+        key = flat.casefold()
+        if key not in seen:
+            seen.add(key)
+            items.append(flat)
+    return items
+
+
+def _grouped_skill_lines(skills):
+    groups = {}
+    seen_per_group = {}
+    for item in skills or ():
+        name = _flatten(item.name)
+        if not name:
+            continue
+        category = _flatten(item.group) or 'Skills'
+        seen = seen_per_group.setdefault(category, set())
+        key = name.casefold()
+        if key not in seen:
+            seen.add(key)
+            groups.setdefault(category, []).append(name)
+    return list(groups.items())
+
+
 def make_resume_pdf(document):
-    """Generate a real, selectable-text PDF with bounded wrapping and pagination."""
-    doc, blocks = resume_text_blocks(document)
+    """Generate a real, selectable-text A4 PDF matching Classic and Modern templates."""
+    doc, legacy_blocks = resume_text_blocks(document)
     modern = doc.template == 'modern'
     regular_font = 'F1'
     bold_font = 'F2'
-    pages, commands, y = [], [], 738
+    italic_font = 'F3'
+    ink = ('0.07', '0.09', '0.15')
+    muted = ('0.27', '0.32', '0.39')
+    accent = ('0.12', '0.23', '0.37') if modern else ink
+    rule_color = ('0.76', '0.80', '0.85') if modern else ('0.15', '0.18', '0.23')
+
+    # A4 dimensions (595.28 x 841.89 pt) with 0.75 in (54 pt) margins
+    page_w = 595.28
+    page_h = 841.89
+    margin_x = 54.0
+    right_x = page_w - margin_x
+    content_w = page_w - 2.0 * margin_x
+    top_y = page_h - 52.0
+    bottom_y = 52.0
+
+    pages = []
+    page_links = [[]]
+    commands = []
+    y = top_y
+
+    def _add_uri_link(x1, y_base, width, height, uri):
+        clean_uri = _flatten(uri)
+        if not clean_uri:
+            return
+        if not (clean_uri.startswith('http://') or clean_uri.startswith('https://') or clean_uri.startswith('mailto:')):
+            if '@' in clean_uri:
+                clean_uri = f'mailto:{clean_uri}'
+            elif '.' in clean_uri:
+                clean_uri = f'https://{clean_uri}'
+            else:
+                return
+        page_links[-1].append((x1, y_base - 2.0, min(right_x, x1 + width), y_base + height, clean_uri))
 
     def new_page(continuation=False):
         nonlocal commands, y
         if commands:
             pages.append('\n'.join(commands).encode('cp1252', errors='replace'))
+            page_links.append([])
         commands = []
-        y = 738
+        y = top_y
         if continuation:
             label = doc.personal.name or 'Resume'
-            commands.append(f'BT /F1 9 Tf 0.38 0.42 0.48 rg 54 {y} Td ({_pdf_text(label)}) Tj ET')
-            y -= 25
+            page_num = len(pages) + 1
+            header_right = f'Page {page_num}'
+            commands.append(f'BT /{regular_font} 9 Tf 0.38 0.42 0.48 rg {margin_x:.2f} {y:.2f} Td ({_pdf_text(label)}) Tj ET')
+            rw = _measure(header_right, 9)
+            commands.append(f'BT /{regular_font} 9 Tf 0.38 0.42 0.48 rg {right_x - rw:.2f} {y:.2f} Td ({_pdf_text(header_right)}) Tj ET')
+            y -= 24.0
 
-    def text_line(value, font, size, color, indent=0, x=None):
+    def text_line(value, font, size, color, x=margin_x, step=None, uri=None):
         nonlocal y
-        if y < 58:
+        if y < bottom_y:
             new_page(True)
         safe = _pdf_text(value)
+        clamped_x = max(margin_x, min(right_x, float(x)))
         commands.append(f'BT /{font} {size} Tf {color[0]} {color[1]} {color[2]} rg '
-                        f'{x if x is not None else 54 + indent} {y} Td ({safe}) Tj ET')
-        y -= 14 if size >= 10 else 12
+                        f'{clamped_x:.2f} {y:.2f} Td ({safe}) Tj ET')
+        if uri:
+            _add_uri_link(clamped_x, y, _measure(value, size), size, uri)
+        y -= step if step is not None else (14.0 if size >= 10 else 12.5)
 
-    for kind, value in blocks:
-        limit = 88 if modern else 90
-        if kind == 'name':
-            size = 21 if modern else 22
-            for line in _wrap(value, 504, size):
-                x = 54 if modern else 306 - _measure(line, size) / 2
-                text_line(line, bold_font, size, ('0.08', '0.16', '0.28'), 0, x)
-            commands.append(f'0.12 0.42 0.58 RG 54 {y + 5} m 558 {y + 5} l S')
-            y -= 5
-        elif kind == 'contact':
-            for line in _wrap(value, 504, 9):
-                text_line(line, regular_font, 9, ('0.25', '0.29', '0.34'))
-            y -= 6
-        elif kind == 'section':
-            if y < 82:
+    def row_line(left_text, right_text, left_font, size, color, right_font=None, step=13.5, right_uri=None):
+        nonlocal y
+        right_clean = _flatten(right_text)
+        left_clean = _flatten(left_text)
+        if not left_clean and not right_clean:
+            return
+        if y < bottom_y:
+            new_page(True)
+        r_font = right_font or regular_font
+        r_width = _measure(right_clean, size) if right_clean else 0.0
+        max_left = max(140.0, content_w - (r_width + 16.0 if right_clean else 0.0))
+        left_lines = _wrap(left_clean, max_left, size) if left_clean else ['']
+        for idx, line in enumerate(left_lines):
+            if y < bottom_y:
                 new_page(True)
-            y -= 7
-            text_line(value.upper() if not modern else value, bold_font, 11, ('0.09', '0.25', '0.38'))
-            commands.append(f'0.75 0.79 0.83 RG 54 {y + 7} m 558 {y + 7} l S')
-            y -= 4
-        else:
-            for line in _wrap(value, 500, 10):
-                text_line(line, regular_font, 10, ('0.13', '0.15', '0.18'), 4)
-            y -= 2
+            if line:
+                commands.append(f'BT /{left_font} {size} Tf {color[0]} {color[1]} {color[2]} rg '
+                                f'{margin_x:.2f} {y:.2f} Td ({_pdf_text(line)}) Tj ET')
+            if idx == 0 and right_clean:
+                rx = max(margin_x, right_x - r_width)
+                commands.append(f'BT /{r_font} {size} Tf {muted[0]} {muted[1]} {muted[2]} rg '
+                                f'{rx:.2f} {y:.2f} Td ({_pdf_text(right_clean)}) Tj ET')
+                if right_uri:
+                    _add_uri_link(rx, y, r_width, size, right_uri)
+            y -= step
+
+    def bullet_lines(bullets):
+        nonlocal y
+        for bullet in bullets:
+            wrapped = _wrap(bullet, content_w - 22.0, 10)
+            for idx, line in enumerate(wrapped):
+                if y < bottom_y:
+                    new_page(True)
+                if idx == 0:
+                    commands.append(f'BT /{regular_font} 10 Tf {ink[0]} {ink[1]} {ink[2]} rg '
+                                    f'{margin_x + 6.0:.2f} {y:.2f} Td (\u2022) Tj ET')
+                commands.append(f'BT /{regular_font} 10 Tf {ink[0]} {ink[1]} {ink[2]} rg '
+                                f'{margin_x + 16.0:.2f} {y:.2f} Td ({_pdf_text(line)}) Tj ET')
+                y -= 14.5
+            y -= 2.5
+
+    if not legacy_blocks:
+        pages.append(b'')
+    else:
+        if modern:
+            commands.append(f'0.12 0.23 0.37 RG 2 w {margin_x:.2f} {page_h - 26.0:.2f} m {right_x:.2f} {page_h - 26.0:.2f} l S 1 w')
+        if _flatten(doc.personal.name):
+            for line in _wrap(doc.personal.name, content_w, 21.0):
+                x = margin_x if modern else max(margin_x, (page_w - _measure(line, 21.0)) / 2.0)
+                text_line(line, bold_font, 21.0, accent if modern else ink, x=x, step=25.0)
+
+        contact_items = []
+        for field in ('location', 'phone', 'email', 'linkedin', 'github', 'portfolio'):
+            val = _flatten(getattr(doc.personal, field))
+            if val:
+                is_link = field in {'email', 'linkedin', 'github', 'portfolio'}
+                contact_items.append((val, val if is_link else None))
+        if contact_items:
+            sep_pad = 6.0
+            sep_char = '|'
+            sep_w = _measure(sep_char, 9.5) + sep_pad * 2.0
+            contact_lines = [[]]
+            cur_w = 0.0
+            for text_val, uri_val in contact_items:
+                item_w = _measure(text_val, 9.5)
+                needed = item_w if not contact_lines[-1] else sep_w + item_w
+                if contact_lines[-1] and cur_w + needed > content_w:
+                    contact_lines.append([(text_val, uri_val)])
+                    cur_w = item_w
+                else:
+                    contact_lines[-1].append((text_val, uri_val))
+                    cur_w += needed
+            for row_items in contact_lines:
+                row_w = sum(_measure(t, 9.5) for t, _ in row_items) + max(0, len(row_items) - 1) * sep_w
+                start_x = margin_x if modern else max(margin_x, (page_w - row_w) / 2.0)
+                if y < bottom_y:
+                    new_page(True)
+                cx = start_x
+                for idx, (t_val, u_val) in enumerate(row_items):
+                    if idx > 0:
+                        commands.append(f'BT /{regular_font} 9.5 Tf {muted[0]} {muted[1]} {muted[2]} rg '
+                                        f'{cx + sep_pad:.2f} {y:.2f} Td ({sep_char}) Tj ET')
+                        cx += sep_w
+                    commands.append(f'BT /{regular_font} 9.5 Tf {muted[0]} {muted[1]} {muted[2]} rg '
+                                    f'{cx:.2f} {y:.2f} Td ({_pdf_text(t_val)}) Tj ET')
+                    tw = _measure(t_val, 9.5)
+                    if u_val:
+                        _add_uri_link(cx, y, tw, 9.5, u_val)
+                    cx += tw
+                y -= 14.0
+
+        if _flatten(doc.personal.name) or contact_items:
+            commands.append(f'{rule_color[0]} {rule_color[1]} {rule_color[2]} RG {margin_x:.2f} {y + 3.0:.2f} m {right_x:.2f} {y + 3.0:.2f} l S')
+            y -= 10.0
+
+        section_titles = {
+            'summary': 'Professional Summary', 'education': 'Education', 'skills': 'Technical Skills',
+            'projects': 'Projects', 'experience': 'Work Experience', 'internships': 'Internships',
+            'certifications': 'Certifications', 'achievements': 'Achievements & Publications',
+        }
+
+        for section in doc.section_order:
+            if section not in doc.visible_sections:
+                continue
+            entries = getattr(doc, section) if section != 'summary' else []
+            has_content = bool(_flatten(doc.summary)) if section == 'summary' else any(
+                any(_flatten(v) for k, v in item.model_dump().items() if k not in {'entry_id', 'source'})
+                for item in entries
+            )
+            if not has_content:
+                continue
+
+            if y < bottom_y + 88.0:
+                new_page(True)
+            y -= 11.0
+            heading = section_titles[section].upper()
+            text_line(heading, bold_font, 11.5, accent, x=margin_x, step=15.0)
+            commands.append(f'{rule_color[0]} {rule_color[1]} {rule_color[2]} RG {margin_x:.2f} {y + 9.0:.2f} m {right_x:.2f} {y + 9.0:.2f} l S')
+            y -= 6.0
+
+            if section == 'summary':
+                for line in _wrap(doc.summary, content_w, 10.0):
+                    text_line(line, regular_font, 10.0, ink, x=margin_x, step=14.5)
+            elif section == 'skills':
+                for category, items in _grouped_skill_lines(doc.skills):
+                    prefix = f'{category}:'
+                    full_line = f'{prefix} {", ".join(items)}'
+                    for idx, line in enumerate(_wrap(full_line, content_w, 10.0)):
+                        if idx == 0 and line.startswith(f'{prefix} '):
+                            if y < bottom_y:
+                                new_page(True)
+                            commands.append(f'BT /{bold_font} 10 Tf {ink[0]} {ink[1]} {ink[2]} rg '
+                                            f'{margin_x:.2f} {y:.2f} Td ({_pdf_text(prefix)} ) Tj ET')
+                            rest = line[len(prefix) + 1:]
+                            rx = min(right_x, margin_x + _measure(f'{prefix} ', 10.0) * 1.06 + 4.0)
+                            commands.append(f'BT /{regular_font} 10 Tf {ink[0]} {ink[1]} {ink[2]} rg '
+                                            f'{rx:.2f} {y:.2f} Td ({_pdf_text(rest)}) Tj ET')
+                            y -= 14.5
+                        else:
+                            text_line(line, regular_font, 10.0, ink, x=margin_x, step=14.5)
+                    y -= 3.5
+            elif section == 'education':
+                for item in entries:
+                    if y < bottom_y + 48.0:
+                        new_page(True)
+                    dates = ' – '.join(p for p in (_flatten(item.start_date), _flatten(item.end_date)) if p)
+                    degree_line = ' in '.join(p for p in (_flatten(item.degree), _flatten(item.field)) if p)
+                    row_line(item.institution or degree_line, item.location, bold_font, 10.5, ink, step=14.5)
+                    if (item.institution and degree_line) or dates:
+                        row_line(degree_line if item.institution else '', dates, italic_font, 9.5, muted, step=13.5)
+                    bullet_lines(_description_bullets(item.details))
+                    y -= 6.0
+            elif section in {'experience', 'internships'}:
+                for item in entries:
+                    if y < bottom_y + 52.0:
+                        new_page(True)
+                    dates = ' – '.join(p for p in (_flatten(item.start_date), _flatten(item.end_date)) if p)
+                    row_line(item.role or item.organization, dates, bold_font, 10.5, ink, step=14.5)
+                    if (item.role and item.organization) or _flatten(item.location):
+                        row_line(item.organization if item.role else '', item.location, italic_font, 9.5, muted, step=13.5)
+                    bullet_lines(_description_bullets(item.description))
+                    y -= 7.0
+            elif section == 'projects':
+                for item in entries:
+                    if y < bottom_y + 54.0:
+                        new_page(True)
+                    row_line(item.title, item.link, bold_font, 10.5, ink, step=14.5, right_uri=item.link)
+                    tech_items = _unique_comma_items(item.technologies)
+                    if tech_items:
+                        for line in _wrap(f"Technologies: {', '.join(tech_items)}", content_w, 9.5):
+                            text_line(line, italic_font, 9.5, muted, x=margin_x, step=13.5)
+                    bullet_lines(_description_bullets(item.description))
+                    y -= 7.0
+            elif section == 'certifications':
+                for item in entries:
+                    if y < bottom_y + 24.0:
+                        new_page(True)
+                    title = f'{_flatten(item.name)} — {_flatten(item.issuer)}' if _flatten(item.issuer) else item.name
+                    row_line(title, item.date, bold_font, 10.0, ink, step=14.0)
+                    y -= 4.0
+            elif section == 'achievements':
+                for item in entries:
+                    if y < bottom_y + 36.0:
+                        new_page(True)
+                    if _flatten(item.title):
+                        text_line(item.title, bold_font, 10.0, ink, x=margin_x, step=14.0)
+                    bullet_lines(_description_bullets(item.description))
+                    y -= 5.0
+
     if commands or not pages:
         pages.append('\n'.join(commands).encode('cp1252', errors='replace'))
 
@@ -278,18 +537,32 @@ def make_resume_pdf(document):
         None,
         b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
         b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+        b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>',
         b'<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>',
         b'<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>',
+        b'<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding /WinAnsiEncoding >>',
     ]
     page_ids = []
-    for stream in pages:
+    for page_idx, stream in enumerate(pages):
         content_id = len(objects) + 1
         objects.append(b'<< /Length ' + str(len(stream)).encode('ascii') + b' >>\nstream\n' + stream + b'\nendstream')
+        annot_ids = []
+        links_for_page = page_links[page_idx] if page_idx < len(page_links) else []
+        for x1, y1, x2, y2, uri in links_for_page:
+            annot_id = len(objects) + 1
+            annot_ids.append(annot_id)
+            safe_uri = uri.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+            objects.append(
+                f'<< /Type /Annot /Subtype /Link /Rect [{x1:.2f} {y1:.2f} {x2:.2f} {y2:.2f}] '
+                f'/Border [0 0 0] /A << /S /URI /URI ({safe_uri}) >> >>'.encode('latin-1', errors='replace')
+            )
         page_id = len(objects) + 1
         page_ids.append(page_id)
-        objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] '
-                       f'/Resources << /Font << /F1 {3 if modern else 5} 0 R /F2 {4 if modern else 6} 0 R >> >> '
-                       f'/Contents {content_id} 0 R >>'.encode('ascii'))
+        f1, f2, f3 = (3, 4, 5) if modern else (6, 7, 8)
+        annots_entry = f" /Annots [{' '.join(f'{aid} 0 R' for aid in annot_ids)}]" if annot_ids else ''
+        objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_w:.2f} {page_h:.2f}] '
+                       f'/Resources << /Font << /F1 {f1} 0 R /F2 {f2} 0 R /F3 {f3} 0 R >> >>'
+                       f'{annots_entry} /Contents {content_id} 0 R >>'.encode('ascii'))
     kids = ' '.join(f'{page_id} 0 R' for page_id in page_ids)
     objects[1] = f'<< /Type /Pages /Kids [{kids}] /Count {len(page_ids)} >>'.encode('ascii')
 

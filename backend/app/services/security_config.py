@@ -35,10 +35,8 @@ class SecurityConfig:
                 or not 0 <= self.activity_seconds < self.idle_seconds
                 or not 30 <= self.challenge_seconds <= 600 or not 1 <= self.max_sessions <= 50):
             raise ValueError('Invalid session lifetime or capacity.')
-        if self.demo_mode and self.mode != 'production':
-            raise ValueError('Demo mode requires production security mode.')
         if self.demo_mode and not self.origins:
-            raise ValueError('Demo mode requires explicit HTTPS PLACEPRO_ALLOWED_ORIGINS.')
+            raise ValueError('Demo mode requires explicit PLACEPRO_ALLOWED_ORIGINS.')
 
     @classmethod
     def from_environment(cls):

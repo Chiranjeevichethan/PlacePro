@@ -83,11 +83,11 @@ test('only selected fields change; student correction wins without replacing ML 
   assert.deepEqual(corrected.ml_inputs, current().ml_inputs);
 });
 
-test('empty extraction never clears a list or scalar unless explicitly selected', () => {
+test('empty extraction never clears a list or scalar even if passed in selected', () => {
   assert.deepEqual(mergeResumeSelection(current(), extraction()).projects, current().projects);
   const selected = mergeResumeSelection(current(), extraction(), ['projects','education.branch']);
-  assert.deepEqual(selected.projects, []);
-  assert.equal(selected.education.branch, null);
+  assert.deepEqual(selected.projects, current().projects);
+  assert.equal(selected.education.branch, current().education.branch);
 });
 
 for (const path of ['account_id','ml_inputs.coding_skills','prediction_history','assessment_evidence','provenance','revision']) {

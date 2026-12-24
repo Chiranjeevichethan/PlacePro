@@ -25,6 +25,25 @@ def test_demo_mode_config_requires_production_mode_and_https_origins(monkeypatch
         SecurityConfig.from_environment()
 
 
+def test_demo_mode_allows_local_development_loopback_only_and_keeps_production_https(monkeypatch):
+    monkeypatch.setenv('PLACEPRO_SECURITY_MODE', 'development')
+    monkeypatch.setenv('PLACEPRO_DEMO_MODE', 'true')
+    monkeypatch.setenv('PLACEPRO_ALLOWED_ORIGINS', 'http://127.0.0.1:5173')
+    config = SecurityConfig.from_environment()
+    assert config.demo_mode is True
+    assert config.mode == 'development'
+    assert config.origins == ('http://127.0.0.1:5173',)
+
+    monkeypatch.setenv('PLACEPRO_ALLOWED_ORIGINS', 'https://app.example.test')
+    with pytest.raises(ValueError, match='loopback'):
+        SecurityConfig.from_environment()
+
+    monkeypatch.setenv('PLACEPRO_SECURITY_MODE', 'production')
+    monkeypatch.setenv('PLACEPRO_ALLOWED_ORIGINS', 'http://127.0.0.1:5173')
+    with pytest.raises(ValueError, match='HTTPS'):
+        SecurityConfig.from_environment()
+
+
 def test_production_mode_ignores_demo_header_and_requires_session(isolated_storage):
     application = create_app(SecurityConfig(origins=(ORIGIN,)))
     with TestClient(application, base_url='https://api.example.test') as client:

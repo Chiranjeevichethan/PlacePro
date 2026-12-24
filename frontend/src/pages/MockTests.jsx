@@ -22,9 +22,17 @@ import { assessmentStorageKey, createAssessmentController } from "../services/as
 import { useStudentProfileContext } from "../hooks/useStudentProfileContext";
 import { useAuth } from '../hooks/useAuth';
 
-const SKILL_OPTIONS = [
+const CORE_ASSESSMENT_CATEGORIES = [
+  "Coding Fundamentals",
+  "Data Structures and Algorithms",
+  "Machine Learning",
+  "System Design",
+  "Aptitude",
+  "Communication",
+];
+const LANGUAGE_TOOL_SKILLS = [
   "Python", "Java", "C", "C++", "JavaScript", "SQL",
-  "Data Structures", "Algorithms", "React", "Machine Learning", "HTML/CSS", "Git",
+  "Data Structures", "Algorithms", "React", "HTML/CSS", "Git",
 ];
 const COUNT_OPTIONS = [5, 10, 25];
 
@@ -93,8 +101,10 @@ function TestRunner({ state, controller, onExit, onCancelExit }) {
     <div className="test-running">
       <div className="test-running-header">
         <div>
-          <span className="test-running-eyebrow">Mock Test · Attempt {session.attempt}</span>
-          <h1>{session.skill}</h1>
+          <h1>{session.skill} assessment</h1>
+          <p className="test-running-subtitle">
+            {questions.length} questions · answers submit automatically as the server deadline approaches · Attempt {session.attempt}
+          </p>
         </div>
         <div className="test-running-side">
           <TestTimer secondsLeft={state.secondsLeft} totalSeconds={state.totalSeconds} />
@@ -103,6 +113,10 @@ function TestRunner({ state, controller, onExit, onCancelExit }) {
             Leave Test
           </button>
         </div>
+      </div>
+
+      <div className="meridian-test-progress-track" aria-hidden="true">
+        <span style={{ width: `${Math.round(((currentIndex + 1) / questions.length) * 100)}%` }} />
       </div>
 
       {submitting && (
@@ -128,9 +142,19 @@ function TestRunner({ state, controller, onExit, onCancelExit }) {
           onSubmit={() => setShowSubmitConfirm(true)}
           isFirst={currentIndex === 0} isLast={currentIndex === questions.length - 1}
           disabled={blocked} />
-        <QuestionNavigator total={questions.length} currentIndex={currentIndex}
-          answers={answers} questionIds={questions.map((q) => q.question_id)}
-          onJump={setCurrentIndex} />
+        <aside className="test-navigator-aside">
+          <QuestionNavigator total={questions.length} currentIndex={currentIndex}
+            answers={answers} questionIds={questions.map((q) => q.question_id)}
+            onJump={setCurrentIndex} />
+          <button
+            type="button"
+            className="dash-btn secondary test-submit-aside-btn"
+            disabled={blocked}
+            onClick={() => setShowSubmitConfirm(true)}
+          >
+            Submit test
+          </button>
+        </aside>
       </div>
 
       {showSubmitConfirm && (
@@ -233,13 +257,21 @@ function AssessmentFlow({ profileId, accountId, onCompleted, onNavigate, onAsses
           </div>
           <div className="prediction-card test-setup-card">
             <h2>Test Configuration</h2>
-            <p className="form-description">Choose a skill and the number of questions, then start the assessment.</p>
+            <p className="form-description">
+              Choose an MCQ assessment category or specific skill, select question count, and start.
+              Scores are evaluated server-side and remain separate from self-reported placement inputs.
+            </p>
             <div className="test-setup-grid">
               <div className="form-group">
-                <label htmlFor="test-skill">Skill</label>
+                <label htmlFor="test-skill">Category / Skill (MCQ)</label>
                 <select id="test-skill" value={state.skill} disabled={state.starting}
                   onChange={(event) => controller.configure(event.target.value, state.count)}>
-                  {SKILL_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                  <optgroup label="Core Assessment Categories">
+                    {CORE_ASSESSMENT_CATEGORIES.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </optgroup>
+                  <optgroup label="Language &amp; Tool Practice">
+                    {LANGUAGE_TOOL_SKILLS.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </optgroup>
                 </select>
               </div>
               <div className="form-group">

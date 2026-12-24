@@ -45,11 +45,11 @@ function QuestionNavigator({
       <div className="navigator-legend">
         <span className="legend-item">
           <span className="legend-dot answered" aria-hidden="true"></span>
-          Answered
+          Filled: answered
         </span>
         <span className="legend-item">
-          <span className="legend-dot unanswered" aria-hidden="true"></span>
-          Unanswered
+          <span className="legend-dot current" aria-hidden="true"></span>
+          Dark outline: current
         </span>
       </div>
     </div>

@@ -4,7 +4,7 @@ import { predictExperimentalV1 } from "../services/api";
 import { useStudentProfileContext } from '../hooks/useStudentProfileContext.js';
 import { usePredictionResult } from '../hooks/usePredictionResult.js';
 
-function ExperimentalV1Prediction() {
+function ExperimentalV1Prediction({ embedded = false }) {
   const { rawProfile, profileId, profileKey, loading, refreshing, error: profileError, refetch } = useStudentProfileContext();
   const [inputRevision, setInputRevision] = useState(0);
   const { result: prediction, busy: isPredicting, error, run } =
@@ -18,13 +18,15 @@ function ExperimentalV1Prediction() {
   }, [profileId, refetch]);
 
   return (
-    <div className="prediction-page experimental-v1-page">
-      <div className="page-header">
-        <h1>Experimental V1 Prediction</h1>
-        <p>
-          Prefilled from your saved Student Profile. Complete any missing fields below.
-        </p>
-      </div>
+    <div className={embedded ? "experimental-v1-embedded" : "prediction-page experimental-v1-page"}>
+      {!embedded && (
+        <div className="page-header">
+          <h1>Experimental V1 Prediction</h1>
+          <p>
+            Prefilled from your saved Student Profile. Complete any missing fields below.
+          </p>
+        </div>
+      )}
 
       <div className="prediction-card">
         <h2>Student Information</h2>
@@ -67,7 +69,12 @@ function ExperimentalV1Prediction() {
 
       {prediction && !isPredicting && (
         <div className="prediction-result">
-          <h2>Experimental V1 Result</h2>
+          <div className="prediction-result-header">
+            <h2>Experimental V1 Result</h2>
+            <span className="prediction-model-badge prediction-model-badge--experimental">
+              Experimental • Synthetic Data
+            </span>
+          </div>
           <p>Synthetic model output based on the submitted student profile.</p>
 
           <div className="result-body">

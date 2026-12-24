@@ -26,7 +26,13 @@ function clearSession(message = null) {
   clearRequestIdentity();
   publish({ status: 'anonymous', account: null, error: message, epoch: state.epoch + 1 });
 }
-subscribeSessionInvalid(() => clearSession('Your session has expired. Sign in again.'));
+subscribeSessionInvalid(() => {
+  if (isCollegeDemo()) {
+    authSession.restore();
+    return;
+  }
+  clearSession('Your session has expired. Sign in again.');
+});
 
 function validateSession(data) {
   if (!data?.account || !/^[a-f0-9-]{36}$/.test(data.account.account_id) || typeof data.account.email !== 'string' ||
@@ -59,19 +65,43 @@ async function jsonRequest(path, options = {}, secured = false) {
   }
   return data;
 }
+const isTransientError = (error) =>
+  error?.status === null || error?.status === 502 || error?.status === 503 || error?.status === 504;
+
 export const authSession = {
   subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
   getSnapshot: () => state,
-  async restore({ background = false } = {}) {
+  async restore({ background = false, demoMode = isCollegeDemo(), maxAttempts = demoMode && !background ? 3 : 1, retryDelayMs = 1200 } = {}) {
     const request = ++generation;
     if (!background) publish({ status: 'restoring', error: null });
-    try {
-      const data = await jsonRequest('/api/auth/session');
-      if (request === generation) acceptSession(data);
-    } catch (error) {
-      if (request !== generation) return;
-      if (error.status === 401) clearSession(state.account ? 'Your session has expired. Sign in again.' : null);
-      else { clearRequestIdentity(); publish({ status: 'unavailable', account: null, error: error.message }); }
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const data = await jsonRequest('/api/auth/session');
+        if (request === generation) acceptSession(data);
+        return;
+      } catch (error) {
+        if (request !== generation) return;
+        if (error.status === 401 || error.status === 403) {
+          if (demoMode) {
+            clearRequestIdentity();
+            publish({ status: 'unavailable', account: null, error: 'College demo mode is not enabled on the server.' });
+          } else if (error.status === 401) {
+            clearSession(state.account ? 'Your session has expired. Sign in again.' : null);
+          } else {
+            clearRequestIdentity();
+            publish({ status: 'unavailable', account: null, error: error.message });
+          }
+          return;
+        }
+        if (attempt < maxAttempts && isTransientError(error)) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+          if (request !== generation) return;
+          continue;
+        }
+        clearRequestIdentity();
+        publish({ status: 'unavailable', account: null, error: error.message });
+        return;
+      }
     }
   },
 };

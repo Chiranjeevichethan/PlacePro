@@ -72,7 +72,6 @@ test('goal progress labels use server calculations and keep zero-milestone progr
 
 test('notifications are integrated with navigation, owned API actions, and goal/milestone focus', async () => {
   const center = await readFile(new URL('../src/pages/NotificationCenter.jsx', import.meta.url), 'utf8');
-  const sidebar = await readFile(new URL('../src/components/Sidebar.jsx', import.meta.url), 'utf8');
   const navbar = await readFile(new URL('../src/components/Navbar.jsx', import.meta.url), 'utf8');
   assert.match(api, /export const fetchGoalNotifications/);
   assert.match(api, /export const fetchUnreadNotificationCount/);
@@ -86,7 +85,6 @@ test('notifications are integrated with navigation, owned API actions, and goal/
   assert.match(center, /Retry/);
   assert.match(center, /onOpenGoal\?\.\(notification\)/);
   assert.match(center, /role="alert"/);
-  assert.match(sidebar, /page: "notifications"/);
   assert.match(navbar, /unreadNotificationCount/);
   assert.match(component, /id=\{`goal-\$\{goal\.goal_id\}`\}/);
   assert.match(component, /id=\{`milestone-\$\{milestone\.milestone_id\}`\}/);

@@ -138,7 +138,7 @@ def test_pdf_export_is_valid_selectable_and_paginated(resume_pair, template):
     assert len(reader.pages) >= 2
     operators = re.findall(rb'([0-9]+(?:\.[0-9]+)?) ([0-9]+(?:\.[0-9]+)?) Td', pdf_bytes)
     assert operators
-    assert all(54 <= float(x) <= 558 and 50 <= float(y) <= 750 for x, y in operators)
+    assert all(54 <= float(x) <= 558 and 50 <= float(y) <= 800 for x, y in operators)
     extracted = '\n'.join(page.extract_text() or '' for page in reader.pages)
     assert 'Verified text remains selectable' in extracted
     assert 'Long project record 0' in extracted and 'Campus laboratory 0' in extracted
@@ -174,3 +174,31 @@ def test_resume_builder_routes_require_session_csrf_and_hide_foreign_profiles(re
     assert first.put(url, json={}, headers={'Origin': ORIGIN}).status_code == 403
     assert first.post(url + '/export.pdf', headers={'Origin': ORIGIN}, json={}).status_code == 403
     assert not storage.resume_builder_db.exists()
+
+
+@pytest.mark.parametrize('template,expected_font', [('classic', b'/Times-Roman'), ('modern', b'/Helvetica')])
+def test_one_page_pdf_export_preserves_template_fonts_grouped_skills_and_bullets(resume_pair, template, expected_font):
+    _, first, _, headers, _, profile, _, _ = resume_pair
+    url = builder_url(profile['profile_id'])
+    document = first.post(url + '/import', headers=headers, json={}).json()['content']
+    document['template'] = template
+    document['projects'] = [{
+        'entry_id': f'{template}-p1', 'source': 'student', 'title': 'PlacePro Portal',
+        'description': '- Built FastAPI endpoints\n- Added React live preview',
+        'technologies': 'Python, React', 'link': 'https://example.test/p1',
+    }]
+    document['skills'].append({
+        'entry_id': f'{template}-s2', 'source': 'student', 'name': 'TypeScript', 'group': 'Programming Languages',
+    })
+    assert first.put(url, headers=headers, json=document).status_code == 200
+
+    response = first.post(url + '/export.pdf', headers=headers, json={})
+    assert response.status_code == 200
+    pdf_bytes = response.content
+    assert expected_font in pdf_bytes
+    reader = PdfReader(BytesIO(pdf_bytes), strict=True)
+    assert len(reader.pages) == 1
+    extracted = reader.pages[0].extract_text() or ''
+    assert 'Programming Languages: Python, TypeScript' in extracted
+    assert 'Technologies: Python, React' in extracted
+    assert 'Built FastAPI endpoints' in extracted

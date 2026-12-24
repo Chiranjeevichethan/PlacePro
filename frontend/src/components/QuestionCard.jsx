@@ -48,9 +48,7 @@ function QuestionCard({
               disabled={disabled}
               onClick={() => onSelectOption(optionIndex)}
             >
-              <span className="option-marker" aria-hidden="true">
-                {String.fromCharCode(65 + optionIndex)}
-              </span>
+              <span className={`option-radio${selected ? " is-selected" : ""}`} aria-hidden="true" />
               <span className="option-text">{option}</span>
             </button>
           );
@@ -82,7 +80,7 @@ function QuestionCard({
             className="dash-btn primary"
             onClick={onNext}
           >
-            Next
+            Next question
           </button>
         )}
       </div>
